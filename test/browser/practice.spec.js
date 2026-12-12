@@ -1,14 +1,17 @@
 import { devices, expect, test } from "@playwright/test";
 import { localWorker } from "../local-worker.js";
 
-test("practice fits small screens, keeps personal preferences and plays a deal by single taps", async ({ browser }, info) => {
+test("practice fits small screens, keeps personal preferences and supports single taps and swipes in both orientations", async ({ browser }, info) => {
   test.setTimeout(100_000);
   const worker = await localWorker();
   const phone = devices[browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7"];
   const page = await browser.newPage(phone);
   const button = name => page.getByRole("button", { name, exact: true });
   const save = async name => {
-    if (process.env.TABLE_SCREENSHOTS) await page.screenshot({
+    if (!process.env.TABLE_SCREENSHOTS) return;
+    await page.evaluate(() => Promise.all(document.getAnimations().filter(animation =>
+      animation.effect?.getComputedTiming().endTime < 600).map(animation => animation.finished.catch(() => {}))));
+    await page.screenshot({
       path: `.tooling/screens/${info.project.name}-${name}.png`, scale: "css",
     });
   };
@@ -37,7 +40,7 @@ test("practice fits small screens, keeps personal preferences and plays a deal b
     await expect(button("Bid 3")).toBeEnabled();
     await save("deal");
     const labels = await hand.evaluateAll(cards => cards.map(card => card.getAttribute("aria-label")));
-    for (const [width, height] of [[320, 500], [568, 300], [844, 390], [430, 880], [390, 730]]) {
+    for (const [width, height] of [[320, 500], [568, 260], [568, 280], [568, 300], [844, 390], [430, 880], [390, 730]]) {
       await page.setViewportSize({ width, height });
       await expect.poll(() => page.locator(".online-in-game").evaluate(root => root.clientHeight)).toBe(height);
       await expect.poll(() => page.locator(".online-header button, .playing-card, .match-bids button, .match-seat, .react-toggle").evaluateAll(
@@ -51,15 +54,27 @@ test("practice fits small screens, keeps personal preferences and plays a deal b
       ), { message: `Everything is reachable at ${width} × ${height}` }).toEqual([]);
       expect(await hand.evaluateAll(cards => cards.map(card => card.getAttribute("aria-label")))).toEqual(labels);
       expect(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])).toEqual([width, height]);
-      await save(`bid-${width}`);
+      await save(`bid-${width}-${height}`);
     }
+    await expect(page.locator(".seat-points")).toHaveCount(4);
+    await button("Scores").tap();
+    const board = page.getByRole("dialog", { name: "Live scores" });
+    await expect(board.getByRole("heading", { name: "Leaderboard" })).toBeVisible();
+    await expect(board.getByRole("row")).toHaveCount(5);
+    await expect(board).toContainText("Game 1 · Deal 1 of 5");
+    await save("standings");
+    await button("Close scores").tap();
     await button("Table controls").tap();
-    await page.getByLabel("Double-tap to play").uncheck();
+    await expect(page.getByLabel("Double-tap to play")).not.toBeChecked();
+    await page.getByLabel("Double-tap to play").check();
     await page.getByLabel("Music", { exact: true }).check();
     await page.getByLabel("Sound effects").uncheck();
     await button("Back to game").tap();
     await page.reload();
     await button("Table controls").tap();
+    await expect(page.getByLabel("Double-tap to play")).toBeChecked();
+    await page.getByLabel("Double-tap to play").uncheck();
+    await save("settings");
     await expect(page.getByLabel("Double-tap to play")).not.toBeChecked();
     await expect(page.getByLabel("Music", { exact: true })).toBeChecked();
     await expect(page.getByLabel("Sound effects")).not.toBeChecked();
@@ -71,9 +86,47 @@ test("practice fits small screens, keeps personal preferences and plays a deal b
     const legal = page.locator(".match-hand button.playing-card:enabled").first();
     await expect(legal).toBeVisible();
     await save("lead");
-    for (let turn = 0; turn < 12; turn++) {
+    const touch = browser.browserType().name() === "chromium" ? await page.context().newCDPSession(page) : null;
+    async function swipe(dx, dy, cancel = false) {
+      const target = page.locator(".match-hand button.playing-card:enabled").last();
+      await expect(target).toBeVisible({ timeout: 8000 });
+      const rect = await target.boundingBox();
+      const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+      if (touch) {
+        await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+        await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx, y: y + dy }] });
+        await touch.send("Input.dispatchTouchEvent", { type: cancel ? "touchCancel" : "touchEnd", touchPoints: [] });
+      } else {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + dx, y + dy, { steps: 4 });
+        await page.mouse.up();
+      }
+    }
+    if (touch) {
+      await swipe(0, -40, true);
+      await expect(hand).toHaveCount(13);
+      await expect(page.locator(".playing-card-drag")).toHaveCount(0);
+    }
+    await swipe(-36, 0);
+    await expect(hand).toHaveCount(13);
+    await swipe(0, -36);
+    await expect(hand).toHaveCount(12);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await button("Full screen").tap();
+    await expect(legal).toBeVisible({ timeout: 8000 });
+    await save("expanded");
+    await swipe(-36, 0);
+    await expect(hand).toHaveCount(11);
+    await button("Scores").tap();
+    await expect(board).toContainText("Live points");
+    await save("landscape-scores");
+    await button("Close scores").tap();
+    await button("Exit full screen").tap();
+    await page.setViewportSize({ width: 390, height: 730 });
+    for (let turn = 2; turn < 12; turn++) {
       await expect(legal).toBeVisible({ timeout: 8000 });
-      if (turn === 1) await save("trick");
+      if (turn === 2) await save("trick");
       await legal.tap();
       await expect(hand).toHaveCount(turn === 11 ? 0 : 12 - turn);
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
@@ -82,6 +135,10 @@ test("practice fits small screens, keeps personal preferences and plays a deal b
     await save("collection");
     await expect(button("Deal next round")).toBeVisible({ timeout: 8000 });
     await save("result");
+    await button("Scores").tap();
+    await expect(board.locator("tbody tr td:last-child")).toHaveText(
+      await page.locator(".match-game-totals tbody tr td:first-of-type").allTextContents());
+    await button("Close scores").tap();
     await page.getByRole("link", { name: "Open ledger" }).tap();
     await expect(page).toHaveURL(link);
     await button("Game Log").tap();

@@ -17,6 +17,7 @@ test("copy buttons confirm in place and provide a manual fallback", async ({ pag
       await page.goto(worker.origin + (online ? "/play" : "/ledger"));
       if (online) await page.getByLabel("Your name").fill("Host");
       await page.getByRole("button", { name: online ? "Create online table" : "Create Ledger" }).click();
+      if (!online) await page.getByRole("button", { name: "More", exact: true }).click();
       const button = page.getByRole("button", { name: online ? "Copy invite link" : "Copy ledger link" });
       await button.click();
       await expect(page.getByRole("button", { name: "Copied!", exact: true })).toBeVisible();
@@ -27,6 +28,16 @@ test("copy buttons confirm in place and provide a manual fallback", async ({ pag
       await button.click();
       await expect(page.getByRole("button", { name: "Copy manually" })).toBeVisible();
       await expect(page.getByLabel(online ? "Invite link" : "Link to copy", { exact: true })).toHaveValue(ledgerLink);
+
+      await page.goto(worker.origin + (online ? "/play" : "/ledger"));
+      await page.getByRole("button", { name: online ? "Join" : "Open", exact: true }).click();
+      await expect(page.locator(".setup form:visible")).toHaveCount(1);
+      await expect(page.getByRole("button", { name: online ? "Create online table" : "Create Ledger" })).toHaveCount(0);
+      await page.getByLabel(online ? "Table invite link or ID" : "Ledger link or ID").fill(ledgerLink);
+      await page.getByRole("button", { name: online ? "Open table" : "Open Ledger" }).click();
+      await expect(page).toHaveURL(online ? ledgerLink.replace("/ledger/", "/play/") : ledgerLink);
+      if (online) await expect(page.getByRole("button", { name: "Start game" })).toBeVisible();
+      else await expect(page.getByRole("region", { name: "Round 1" })).toBeVisible();
     }
   } finally {
     await worker.dispose();

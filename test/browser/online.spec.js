@@ -43,6 +43,7 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     await expect(host.getByRole("link", { name: /Callbreak Ledger/ })).toBeVisible();
     await host.getByRole("link", { name: /Callbreak Online/ }).tap();
     await host.getByLabel("Your name").fill("Host");
+    await host.getByText("Timers & payouts", { exact: true }).tap();
     await host.getByRole("button", { name: "Fast" }).tap();
     await expect(host.getByLabel("Seconds to bid")).toHaveValue("8");
     await expect(host.getByLabel("Seconds to play")).toHaveValue("5");
@@ -63,6 +64,18 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
       await guest.getByRole("button", { name: "Join table" }).tap();
       await expect(guest.getByText("You · Online")).toBeVisible();
     }
+    for (const page of pages) {
+      await page.getByText("My settings", { exact: true }).tap();
+      const confirm = page.getByLabel("Double-tap to play");
+      await expect(confirm).not.toBeChecked();
+      await confirm.check();
+      await page.getByText("My settings", { exact: true }).tap();
+    }
+    // Force the first shuffle to change both the host and a guest's provisional IDs.
+    await host.getByText("Table controls", { exact: true }).tap();
+    await host.getByText("Arrange seats", { exact: true }).tap();
+    await host.getByRole("button", { name: "Move Host down" }).tap();
+    await expect(host.getByRole("list", { name: "Seating order" }).getByRole("listitem").nth(1)).toContainText("Host");
     const startedAt = performance.now();
     await host.getByRole("button", { name: "Start game" }).tap();
     const table = (page) => page.getByRole("region", { name: "Table", exact: true });
@@ -78,6 +91,11 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     }
     await host.getByRole("button", { name: "Pause game" }).tap();
     await expect(first.getByText("Paused by Host")).toBeVisible();
+    for (const page of [host, first]) {
+      await page.getByRole("button", { name: "Table controls" }).tap();
+      await expect(page.getByLabel("Double-tap to play")).toBeChecked();
+      await page.getByRole("button", { name: "Back to game" }).tap();
+    }
     await expect(table(first).locator(".turn-clock")).toHaveAttribute("aria-label", /paused$/);
     const clockValues = await Promise.all(pages.map(async (page) => Number(await table(page).locator(".turn-clock").textContent())));
     expect(Math.min(...clockValues)).toBeGreaterThanOrEqual(90 - Math.ceil((performance.now() - startedAt) / 1000));
@@ -85,6 +103,11 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     expect(Math.max(...clockValues) - Math.min(...clockValues)).toBeLessThanOrEqual(1);
     await host.getByRole("button", { name: "Resume game" }).tap();
     await expect(table(first).locator(".turn-clock")).toHaveAttribute("aria-label", /left$/);
+    await first.getByRole("button", { name: "Scores", exact: true }).tap();
+    const standings = first.getByRole("region", { name: "Game standings" });
+    await expect(standings.getByRole("row")).toHaveCount(5);
+    await expect(standings.getByRole("cell", { name: "0.0", exact: true })).toHaveCount(4);
+    await first.getByRole("button", { name: "Close scores" }).tap();
     const original = await Promise.all(pages.map(labels));
     expect(new Set(original.flat()).size).toBe(52);
     const displayOrder = ["Spades", "Hearts", "Clubs", "Diamonds"].flatMap((suit) =>
@@ -223,9 +246,20 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     for (let index = 0; index < 3; index++) await bid(1);
     await expect(table(sideLeader).getByText("Your turn to play")).toBeVisible();
     await expect(table(sideLeader).locator('[data-seat="south"] [aria-label="Dealer"]')).toBeVisible();
-    await expect(table(host).getByText(/Side game · .+ called 8/)).toBeVisible();
+    const callerName = await table(sideLeader).locator('[data-seat="south"] .seat-name strong').textContent();
+    await expect(table(host).locator(".match-status")).toContainText("#2 · 8 bid · " + callerName);
+
+    await expect(table(host).locator(".seat-points")).toHaveCount(0);
+    await host.getByRole("button", { name: "Scores", exact: true }).tap();
+    const side = host.getByRole("region", { name: "Side game standings" });
+    await expect(side).toContainText("0 of 8 tricks");
+    await expect(side).toContainText("Pool 60");
+    await expect(side.getByRole("row")).toHaveCount(5);
+    await expect(side.getByRole("columnheader", { name: "Points" })).toHaveCount(0);
+    await host.getByRole("button", { name: "Close scores" }).tap();
 
     await host.getByText("Table controls", { exact: true }).tap();
+    await host.getByText("Manage game", { exact: true }).tap();
     host.once("dialog", (dialog) => dialog.accept());
     await host.getByRole("button", { name: "End table" }).tap();
     await expect(first.getByText("This table has ended.", { exact: false })).toBeVisible();
@@ -263,6 +297,7 @@ test("an online ledger backup displays archived scores and the carried balance",
     expect(response.status).toBe(201);
     await page.goto(`${worker.origin}/ledger/${id}`);
     await expect(page.getByRole("heading", { name: "Game 2 · Friday" })).toBeVisible();
+    await page.getByRole("button", { name: "Balances", exact: true }).click();
     await expect(page.getByRole("row", { name: "Maya 30" })).toBeVisible();
     await page.getByRole("button", { name: "Game history", exact: true }).tap();
     await page.getByLabel("Past game").selectOption("1");

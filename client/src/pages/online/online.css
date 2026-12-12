@@ -56,7 +56,6 @@
   margin: 12px 0;
   min-width: 0;
 }
-.online-entry { display: grid; grid-template-columns: minmax(0, 2fr) minmax(250px, 1fr); align-items: start; gap: 14px; }
 .online-page .online-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 10px; }
 .online-actions input { width: min(100%, 330px); }
 .online-muted, .online-roster li span, .online-rules dt { color: #4f617a; font-size: 0.84rem; }
@@ -115,11 +114,6 @@
 @keyframes final-winner { to { box-shadow: 0 0 0 2px var(--felt-gold), 0 4px 8px #12224399; } }
 .match-results-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .match-results-heading h2 { margin: 0; }
-.match-standings { margin: 12px 0; padding-left: 25px; }
-.match-standings li { padding: 5px 0; }
-.match-standings li span { margin-left: 8px; font-variant-numeric: tabular-nums; }
-.high-bid-results { padding-left: 20px; margin: 10px 0 0; font-size: 0.86rem; }
-.high-bid-results li + li { margin-top: 4px; }
 @keyframes deal-card-in {
   from { opacity: 0; transform: translate(var(--from-x), var(--from-y)) scale(0.77); }
   to { opacity: 1; transform: translate(0, 0) scale(1); }

@@ -22,6 +22,14 @@ import PlayerClaim from "./components/PlayerClaim.jsx";
 import PlayActions from "./components/PlayActions.jsx";
 import "./ledger.css";
 
+function sectionFromLink() {
+  const hash = window.location.hash;
+  if (hash === "#balances") return "Balances";
+  if (hash === "#game-history") return "History";
+  if (hash === "#settings" || hash === "#ledger-access") return "More";
+  return "Game";
+}
+
 const emptyRound = { bids: {}, actuals: {}, points: {} };
 
 export default function GamePage({ seriesId }) {
@@ -33,7 +41,8 @@ export default function GamePage({ seriesId }) {
   const [hostId, setHostId] = useState(null);
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [showHistory, setShowHistory] = useState(false);
+  const [section, setSection] = useState(sectionFromLink);
+  const [selection, setSelection] = useState(null);
   const pending = useRef(null);
 
   useEffect(() => {
@@ -84,6 +93,18 @@ export default function GamePage({ seriesId }) {
 
   const gameId = game?.gameId;
   const settled = game?.settlementApplied;
+  useEffect(() => {
+    if (!gameId) return;
+    function followLink() {
+      const deal = window.location.hash.match(/^#deal-([1-5])$/);
+      setSection(sectionFromLink());
+      setSelection(deal ? { id: gameId, round: Number(deal[1]) } : null);
+    }
+    followLink();
+    window.addEventListener("hashchange", followLink);
+    return () => window.removeEventListener("hashchange", followLink);
+  }, [gameId]);
+
   async function command(action, payload = {}, expectedRevision = revision) {
     setSaving(true);
     setActionError("");
@@ -95,6 +116,9 @@ export default function GamePage({ seriesId }) {
     try {
       const result = await request(`${path}/command`, { body, token: editorKey, key: pending.current.key });
       acceptSnapshot(result.view);
+      if (action === "set-actuals" || result.view.game.roundData[payload.round]?.status === "AUTO_AWARDED") {
+        setSelection(null);
+      }
       pending.current = null;
     } catch (err) {
       if (err.status && err.status < 500) pending.current = null;
@@ -139,75 +163,98 @@ export default function GamePage({ seriesId }) {
   const latestRecorded = Math.max(0, ...game.recordedRounds);
   const nextDealer = game.roundInfo[latestRecorded + 1]?.dealerId;
   const canSubstitute = editable && game.canSubstitute;
+  const selected = selection?.id === gameId ? selection.round : openRound ?? game.rounds;
+  const activeRound = game.highBid?.round ?? selected;
+
+  function selectSection(name) {
+    // Tab changes keep the permanent share URL. Clear a previous bookmark fragment.
+    if (location.hash) history.replaceState(history.state, "", location.pathname + location.search);
+    setSection(name);
+  }
+
+  function showGame() {
+    setSelection(null);
+    setSection("Game");
+  }
 
   return (
     <PageWrap>
       <GameHeader game={game} connected={connected} />
       {!editorKey && <PlayerClaim game={game} onEditor={storeEditor} />}
       <PlayActions key={gameId} snapshot={snapshot} editorKey={editorKey} hostId={hostId}
-        busy={saving} command={command} openRound={openRound} onPlay={() => setShowHistory(false)} />
-      {!online && <nav onClick={() => setShowHistory(false)} className="deal-strip" aria-label="Five-deal scorecard">
-        {rounds.map((round) => {
-          const status = game.roundData[round]?.status;
-          const label = ["PLAYED", "AUTO_AWARDED"].includes(status) ? "Scored" :
-            game.highBid?.round === round ? "Side call" : status === "BIDS_SET" ? "Bids in" : "Open";
-          return <a key={round} href={`#deal-${round}`} aria-current={round === openRound && !game.closedAt ? "step" : undefined}>
-            <strong>Deal {round}</strong><small>{label}</small>
-          </a>;
-        })}
-      </nav>}
-      <nav onClick={() => setShowHistory(false)} className="ledger-jumps" aria-label="Ledger sections">
-        <a href="#standings">Scores</a>
-        <a href="#balances">Balances</a>
-        {!online && <a href="#settings">Settings</a>}
-        <a href="#ledger-access">Sharing</a>
+        busy={saving} command={command} openRound={openRound} onPlay={showGame}
+        onBalances={() => setSection("Balances")} />
+      <nav className="ledger-jumps" aria-label="Ledger sections">
+        {["Game", "Balances", "History", "More"].map((name) => (
+          <button type="button" key={name} aria-pressed={section === name}
+            aria-label={name === "History" ? online ? "Game history" : "View Game History" : undefined}
+            onClick={() => selectSection(name)}>{name}</button>
+        ))}
       </nav>
       <ErrorBanner message={error || actionError} />
-      <GameHistory game={game} revision={revision} open={showHistory} onToggle={() => setShowHistory(!showHistory)} />
-      <div className="ledger-layout" hidden={showHistory}>
-        {online ? <OnlineLedger game={game} summary={summary}>
-          {summary.pendingTie?.length > 0 && <TieSettlement players={summary.pendingTie} previews={summary.tiePreviews}
-            ready={!saving} onSettle={editorKey && !snapshot.onlineTable ? (choice) => save("settle-game", choice) : null} />}
-          {summary.pendingTie?.length > 0 && snapshot.onlineTable && <p>Resolve the tie at the online table.</p>}
-        </OnlineLedger> : <main>
+      {section === "History" && <GameHistory game={game} revision={revision} />}
+      <div hidden={section !== "Game"}>
+        {!online && <nav className="deal-strip" aria-label="Five-deal scorecard">
           {rounds.map((round) => {
-            const sideGameAttempt = game.highBid?.round === round ? game.highBid.attempt : 0;
-            return (
-              <div id={`deal-${round}`} key={`${gameId}:${round}:${sideGameAttempt}`}><RoundEditor round={round} info={game.roundInfo[round]}
-                players={game.players} data={game.roundData[round] || emptyRound} game={game}
-                revision={revision} editing={editable} saving={saving} command={command} /></div>
-            );
+            const status = game.roundData[round]?.status;
+            const label = ["PLAYED", "AUTO_AWARDED"].includes(status) ? "Scored" :
+              game.highBid?.round === round ? "Side call" : status === "BIDS_SET" ? "Bids in" : "Open";
+            return <button key={round} aria-current={round === activeRound ? "step" : undefined}
+              disabled={Boolean(game.highBid && game.highBid.round !== round)}
+              onClick={() => { selectSection("Game"); setSelection({ id: gameId, round }); }}>
+              <strong>Deal {round}</strong><small>{label}</small>
+            </button>;
           })}
-          <div id="resolve-game"><AdminActions tiePreviews={summary.tiePreviews} isAdmin={Boolean(editorKey) && !game.closedAt} saving={saving}
-            canResolve={allResolved} settlementApplied={settled} pendingTie={summary.pendingTie ?? []}
-            onResolveGame={(choice) => save("settle-game", choice)} onNextGame={() => save("next-game")} /></div>
-        </main>}
+        </nav>}
+        <div className={online ? "ledger-single" : "ledger-layout"}>
+          {online ? <OnlineLedger game={game} summary={summary}>
+            {summary.pendingTie?.length > 0 && <TieSettlement players={summary.pendingTie} previews={summary.tiePreviews}
+              ready={!saving} onSettle={editorKey && !snapshot.onlineTable ? (choice) => save("settle-game", choice) : null} />}
+            {summary.pendingTie?.length > 0 && snapshot.onlineTable && <p>Resolve the tie at the online table.</p>}
+          </OnlineLedger> : <main>
+            {rounds.map((round) => {
+              const sideGameAttempt = game.highBid?.round === round ? game.highBid.attempt : 0;
+              return (
+                <div hidden={round !== activeRound} id={`deal-${round}`} key={`${gameId}:${round}:${sideGameAttempt}`}><RoundEditor round={round} info={game.roundInfo[round]}
+                  players={game.players} data={game.roundData[round] || emptyRound} game={game}
+                  revision={revision} editing={editable} saving={saving} command={command} /></div>
+              );
+            })}
+            <div id="resolve-game"><AdminActions tiePreviews={summary.tiePreviews} isAdmin={Boolean(editorKey) && !game.closedAt} saving={saving}
+              canResolve={allResolved} settlementApplied={settled} pendingTie={summary.pendingTie ?? []}
+              onResolveGame={(choice) => save("settle-game", choice)} onNextGame={() => save("next-game")} /></div>
+          </main>}
 
-        <aside className="ledger-sidebar">
-          {!online && <TotalPointsCard players={summary.players} totalsPoints={summary.totalsPoints}
-            projectedPoints={summary.projectedPoints} />}
-          <section id="balances"><PayoutLeaderboard summary={summary}>
-            <LedgerControls key={gameId} snapshot={snapshot} editorKey={editorKey} busy={saving} command={command} />
-          </PayoutLeaderboard></section>
-          {!online && <SettlementCard summary={summary} />}
-          {!online && <div id="settings">
-            <GameSettingsPanel autoAwardEnabled={game.settings.autoAwardEnabled}
-              isAdmin={editable} saving={saving}
-              onToggleAutoAward={() => save("settings", { autoAwardEnabled: !game.settings.autoAwardEnabled })} />
-            {(nextDealer || canSubstitute) && (
-              <SeatingControls players={game.players} isAdmin={editable} saving={saving}
-                currentDealerId={nextDealer || game.roundInfo[1].dealerId}
-                onSubmit={({ orderIds, dealerId }) => save("reorder-players", { newOrder: orderIds, startDealerId: dealerId })}
-                inactivePlayers={game.inactivePlayers.filter((player) => !player.bot)} canSubstitute={canSubstitute}
-                onSubstitute={(payload) => save("substitute", payload)} />
-            )}
-          </div>}
-        </aside>
+          {!online && <aside className="ledger-sidebar">
+            <TotalPointsCard players={summary.players} totalsPoints={summary.totalsPoints}
+              projectedPoints={summary.projectedPoints} />
+            <SettlementCard summary={summary} />
+          </aside>}
+        </div>
       </div>
-      <section id="ledger-access" aria-label="Sharing and backup">
-        <LedgerAccess online={snapshot.onlineTable} seriesId={seriesId} revision={revision} editorKey={editorKey} expiresAt={expiresAt}
-        onEditor={storeEditor} onSnapshot={acceptSnapshot} />
+      <section hidden={section !== "Balances"} className="ledger-single" id="balances">
+        <PayoutLeaderboard summary={summary}>
+          <LedgerControls key={gameId} snapshot={snapshot} editorKey={editorKey} busy={saving} command={command} />
+        </PayoutLeaderboard>
       </section>
+      <div hidden={section !== "More"} className={online ? "ledger-single" : "ledger-layout ledger-settings"}>
+        <section id="ledger-access" aria-label="Sharing and backup">
+          <LedgerAccess online={snapshot.onlineTable} seriesId={seriesId} revision={revision} editorKey={editorKey}
+            expiresAt={expiresAt} onEditor={storeEditor} onSnapshot={acceptSnapshot} />
+        </section>
+        {!online && <div id="settings">
+          <GameSettingsPanel autoAwardEnabled={game.settings.autoAwardEnabled}
+            isAdmin={editable} saving={saving}
+            onToggleAutoAward={() => save("settings", { autoAwardEnabled: !game.settings.autoAwardEnabled })} />
+          {(nextDealer || canSubstitute) && (
+            <SeatingControls players={game.players} isAdmin={editable} saving={saving}
+              currentDealerId={nextDealer || game.roundInfo[1].dealerId}
+              onSubmit={({ orderIds, dealerId }) => save("reorder-players", { newOrder: orderIds, startDealerId: dealerId })}
+              inactivePlayers={game.inactivePlayers.filter((player) => !player.bot)} canSubstitute={canSubstitute}
+              onSubstitute={(payload) => save("substitute", payload)} />
+          )}
+        </div>}
+      </div>
     </PageWrap>
   );
 }

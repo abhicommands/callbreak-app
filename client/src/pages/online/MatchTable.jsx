@@ -3,6 +3,7 @@ import { FINAL_CARD_INTERVAL_MS, FINAL_TRICK_MS, seatPosition, TRICK_SWEEP_MS } 
 import CardFace from "./CardFace.jsx";
 import { REACTIONS } from "../../../../server/src/services/tableSettings.js";
 import { useTableAudio } from "./tableAudio.js";
+import { ScoreTable } from "./Leaderboard.jsx";
 import GameTotals from "../game/components/GameTotals.jsx";
 import TieSettlement from "../game/components/TieSettlement.jsx";
 
@@ -23,11 +24,11 @@ function PlayingCard({ card, pending, playable, highlighted, selected, onSelect,
   function grab(event) {
     if (!event.isPrimary || event.button !== 0) return;
     suppressClick.current = false;
-    drag.current = { x: event.clientX, y: event.clientY, active: false };
+    drag.current = { x: event.clientX, y: event.clientY, id: event.pointerId, active: false };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
   function move(event) {
-    if (!event.isPrimary || !drag.current) return;
+    if (event.pointerId !== drag.current?.id) return;
     const x = event.clientX - drag.current.x;
     const y = event.clientY - drag.current.y;
     if (drag.current.active || Math.hypot(x, y) >= 9) {
@@ -36,23 +37,37 @@ function PlayingCard({ card, pending, playable, highlighted, selected, onSelect,
     }
   }
   function release(event) {
-    if (!event.isPrimary) return;
-    const active = drag.current?.active;
+    const start = drag.current;
+    if (event.pointerId !== start?.id) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
     drag.current = null;
     setOffset(null);
-    if (!active) return;
+    if (!start.active && Math.hypot(dx, dy) < 9) return;
     suppressClick.current = true;
     const area = table.current?.getBoundingClientRect();
-    if (area && event.clientX >= area.left && event.clientX <= area.right &&
-      event.clientY >= area.top && event.clientY <= area.bottom) onPlay();
+    if (!area || !playable) return;
+    const dropped = event.clientX >= area.left && event.clientX <= area.right &&
+      event.clientY >= area.top && event.clientY <= area.bottom;
+    // A flick toward the felt can end inside a second or third row of cards.
+    const landscape = start.x >= area.right;
+    const forward = landscape ? -dx : -dy;
+    const sideways = Math.abs(landscape ? dy : dx);
+    if (dropped || (forward >= 30 && forward > sideways)) onPlay();
+  }
+
+  function cancel(event) {
+    if (drag.current?.id !== event.pointerId) return;
+    suppressClick.current = true;
+    drag.current = null;
+    setOffset(null);
   }
 
   return onPlay
     ? <button className={className} type="button" aria-label={label} aria-pressed={selected} aria-busy={pending || undefined} disabled={!playable}
       style={offset ? { ...style, "--drag-x": `${offset.x}px`, "--drag-y": `${offset.y}px` } : style}
       onPointerDown={grab} onPointerMove={move} onPointerUp={release}
-      onLostPointerCapture={() => { drag.current = null; setOffset(null); }}
-      onPointerCancel={() => { drag.current = null; setOffset(null); suppressClick.current = true; }}
+      onLostPointerCapture={cancel} onPointerCancel={cancel}
       onClick={(event) => { if (!suppressClick.current || event.detail === 0) onSelect(); }}>{content}</button>
     : <span className={className} role="img" aria-label={label}>{content}</span>;
 }
@@ -73,7 +88,7 @@ function TurnClock({ clock, serverOffset }) {
     aria-label={`${seconds} seconds ${deadline == null ? "paused" : "left"}`}>{seconds}</span>;
 }
 
-function MatchSeat({ player, reaction, showBacks, position, mine, dealer, turn, clock, serverOffset, active, lastWon }) {
+function MatchSeat({ player, score, reaction, showBacks, position, mine, dealer, turn, clock, serverOffset, active, lastWon }) {
   const name = player?.name || "Open seat";
   const label = player?.bot ? name.replace(/^Bot /, "") : name;
   const initials = player?.name.trim().split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]).join("") ?? "–";
@@ -93,6 +108,10 @@ function MatchSeat({ player, reaction, showBacks, position, mine, dealer, turn, 
         {active && player && <span className="seat-tally" aria-label={`${player.wins} won, ${player.bid ?? "no"} bid`}>
           {player.wins}<span> / {player.bid ?? "–"}</span></span>}
       </div>
+      {score?.points != null && <span className="seat-points" key={score.points}
+        aria-label={score.name + " · " + score.points.toFixed(1) + " points"}>{score.points.toFixed(1)}<small> pts</small>
+        {score.id !== player?.id && <small className="credit-name">for {score.name}</small>}
+      </span>}
       {showBacks && !mine && player?.cards > 0 && <span className="seat-card-backs" aria-label={player.cards + " cards remaining"}>
         <i /><i /><i /><b>{player.cards}</b>
       </span>}
@@ -145,21 +164,6 @@ function TrickSweep({ trick, winnerPosition, winnerName, position, serverOffset,
   );
 }
 
-export function LiveStandings({ seats }) {
-  const entries = seats.filter(Boolean).sort((a, b) => b.wins - a.wins);
-  return (
-    <details className="online-panel table-controls match-live-scores">
-      <summary>This deal</summary>
-      <table className="online-scores">
-        <thead><tr><th scope="col">Player</th><th scope="col">Bid</th><th scope="col">Won</th></tr></thead>
-        <tbody>{entries.map((player, index) => <tr key={index}>
-          <th scope="row">{player.name}</th><td>{player.bid ?? "–"}</td><td>{player.wins}</td>
-        </tr>)}</tbody>
-      </table>
-    </details>
-  );
-}
-
 function BidPicker({ ready, command }) {
   const [more, setMore] = useState(false);
   const bids = more ? [6, 7, 8, 9, 10, 11, 12, 13] : [1, 2, 3, 4, 5];
@@ -184,12 +188,19 @@ function DealResults({ snapshot, view, next, command, ready }) {
   const names = completed ? new Map([...game.players, ...game.inactivePlayers].map(({ id, name }) => [id, name])) : null;
   const leaders = completed ? Object.keys(completed.points).sort((a, b) => completed.points[b] - completed.points[a]) : [];
   const settlement = finished && snapshot?.summary.settlement;
-  const totals = settlement ? settlement.ranking.map(({ id, total }) => [id, total]) : finished && completed ? Object.entries(snapshot.summary.totalsPoints)
-    .filter(([id]) => Object.values(game.roundData).some((round) => Object.hasOwn(round.points, id)))
-    .sort((a, b) => b[1] - a[1]) : [];
   const winners = settlement && (settlement.winnerIds ?? [settlement.ranking[0].id])
     .map((id) => settlement.ranking.find((entry) => entry.id === id).name);
   const tie = finished ? snapshot?.summary.pendingTie ?? [] : [];
+
+  const dealScores = completed && (
+    <table className="online-scores">
+      <thead><tr><th scope="col">Player</th><th scope="col">Bid</th><th scope="col">Won</th><th scope="col">Points</th></tr></thead>
+      <tbody>
+        {leaders.map((id) => <tr key={id}><th scope="row">{names.get(id)}</th>
+          <td>{completed.bids[id]}</td><td>{completed.actuals[id]}</td><td>{completed.points[id].toFixed(1)}</td></tr>)}
+      </tbody>
+    </table>
+  );
 
   return (
     <section className="online-panel match-results" aria-label={finished ? "Game results" : "Deal results"}>
@@ -205,30 +216,54 @@ function DealResults({ snapshot, view, next, command, ready }) {
               {tie.length > 0 && <TieSettlement players={tie} previews={snapshot.summary.tiePreviews} roster={snapshot.summary.players} ready={ready}
                 onSettle={view.host ? (value) => command("settle", { value }) : undefined} />}
               {game.settlementSkipped && <p>Payouts were skipped because the roster changed.</p>}
-              <ol className="match-standings" aria-label="Final points">
-                {totals.map(([id, points]) => <li key={id}><strong>{names.get(id)}</strong><span>{points.toFixed(1)}</span></li>)}
-              </ol>
+              <GameTotals summary={snapshot.summary} />
             </>
           )}
-          <table className="online-scores">
-            {finished && <caption>Deal {view.round} results</caption>}
-            <thead><tr><th scope="col">Player</th><th scope="col">Bid</th><th scope="col">Won</th><th scope="col">Points</th></tr></thead>
-            <tbody>
-              {leaders.map((id) => <tr key={id}><th scope="row">{names.get(id)}</th>
-                <td>{completed.bids[id]}</td><td>{completed.actuals[id]}</td><td>{completed.points[id].toFixed(1)}</td></tr>)}
-            </tbody>
-          </table>
+          {finished ? <details className="online-round-score">
+            <summary>Deal {view.round} results</summary>{dealScores}
+          </details> : dealScores}
         </>
       )}
     </section>
   );
 }
 
-export default function MatchTable({ view, ready, connected, command, serverOffset, revealing, confirmPlay, effects, music }) {
+// Keep the keyed cards intact as gaps close. A card wrapping between rows
+// settles locally instead of crossing the whole hand under the next tap.
+function useHandMotion(cards) {
+  const container = useRef(null);
+  const previous = useRef(null);
+  const signature = cards.join(",");
+  useLayoutEffect(() => {
+    if (!container.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      previous.current = null;
+      return;
+    }
+    const layout = new Map(Array.from(container.current.children, card =>
+      [card, { x: card.offsetLeft, y: card.offsetTop }]));
+    const prior = previous.current;
+    const width = container.current.clientWidth;
+    previous.current = { layout, width };
+    if (!prior || prior.width !== width || prior.layout.size !== layout.size + 1) return;
+    for (const [card, position] of layout) {
+      const start = prior.layout.get(card);
+      if (!start || !card.animate) continue;
+      const dx = start.x - position.x, dy = start.y - position.y;
+      if (!dx && !dy) continue;
+      const from = Math.abs(dy) > 30 ? { translate: "0 10px", opacity: .5 } : { translate: dx + "px " + dy + "px" };
+      card.animate([from, { translate: "0 0" }], { duration: 175, easing: "cubic-bezier(.2,.7,.3,1)" });
+    }
+  }, [signature]);
+  return container;
+}
+
+export default function MatchTable({ view, board, ready, connected, command, serverOffset, revealing, confirmPlay, effects, music }) {
   useTableAudio(view, effects, music);
   const [reacting, setReacting] = useState(false);
   const [pending, setPending] = useState(null);
   function play(card) {
+    if (pending || !ready || !view.legal.includes(card)) return;
+    setSelection(null);
     setPending(card);
     command("play", { value: card }).finally(() => setPending(null));
   }
@@ -236,10 +271,11 @@ export default function MatchTable({ view, ready, connected, command, serverOffs
   const felt = useRef(null);
   const { seat, turn, phase, hand, legal, round, trick, lastTrick, seats, previousBidTotal,
     penultimate, lastWinnerId, side } = view;
+  const handRef = useHandMotion(hand);
   const active = phase === "bidding" || phase === "playing";
   const seatsReady = seats.every((player) => player && player.reserved !== false);
   const [selection, setSelection] = useState(null);
-  const selectedCard = selection?.turn === view.turnVersion && ready ? selection.card : null;
+  const selectedCard = confirmPlay && selection?.turn === view.turnVersion && ready ? selection.card : null;
   const yourTurn = active && turn === seat;
   const canAct = ready && !view.pausedBy && !view.sleeping && !seats[turn]?.left && yourTurn;
   const position = (index) => seatPosition(index, seat);
@@ -265,8 +301,9 @@ export default function MatchTable({ view, ready, connected, command, serverOffs
         <section className="match-surface" aria-label="Table">
           <div className="match-status">
             <span>{snapshot?.game.practice && <b className="practice">Practice</b>}
-              {side && snapshot?.game.onlineSide?.displayNumber && <b>#{snapshot.game.onlineSide.displayNumber} </b>}{side ? `Side game · ${seats[side.bidder]?.name ?? "Bidder"} called ${side.bid}` :
-              `Game ${snapshot?.game.displayNumber ?? view.gameIndex} · Deal ${round}/5${phase === "playing" ? " · Trick " + (trickNumber + 1) : ""}`}</span>
+              {side ? <>
+                <b>#{board?.number} · {side.bid} bid</b> · {board?.caller.name ?? "Bidder"}
+              </> : `Game ${snapshot?.game.displayNumber ?? view.gameIndex} · Deal ${round}/5${phase === "playing" ? " · Trick " + (trickNumber + 1) : ""}`}</span>
             <strong data-your-turn={canAct || undefined} role="status">{prompt}</strong>
           </div>
 
@@ -291,7 +328,7 @@ export default function MatchTable({ view, ready, connected, command, serverOffs
                 delay={completed.automatic ? TRICK_SWEEP_MS : 0} />
             ))}
             {seats.map((player, index) => (
-              <MatchSeat key={index} player={player} showBacks={view.settings?.showBacks !== false}
+              <MatchSeat key={index} player={player} score={board?.rows.find(row => row.seat === index)} showBacks={view.settings?.showBacks !== false}
                 reaction={view.reactions?.[player?.id]} position={position(index)} mine={index === seat}
                 dealer={index === view.dealer} turn={active && index === turn} clock={view.clock}
                 serverOffset={offset} active={active || revealing} lastWon={Boolean(!revealing && player && lastWinnerId === player.id)} />
@@ -310,10 +347,10 @@ export default function MatchTable({ view, ready, connected, command, serverOffs
               <button className="react-toggle" aria-label="Reactions" aria-expanded={reacting} onClick={() => setReacting(!reacting)}>☺</button>
               {reacting && <div className="reactions">{REACTIONS.map(value =>
                 <button key={value} onClick={() => { setReacting(false); command("react", { value }); }}>{value}</button>)}</div>}
-              <h2>{selectedCard ? "Tap again to play" : canAct && phase === "playing" ? confirmPlay ? "Tap twice or drag" : "Tap or drag" : "Your hand"}</h2>
+              <h2>{selectedCard ? "Tap again to play" : canAct && phase === "playing" ? confirmPlay ? "Tap twice or swipe" : "Tap or swipe" : "Your hand"}</h2>
               <span>{hand.length} cards{yourTurn && phase === "playing" ? ` · ${legal.length} playable` : ""}</span></div>
 
-            <div className={`match-cards${yourTurn && phase === "playing" && legal.length ? " match-cards-selecting" : ""}`}>
+            <div ref={handRef} className={`match-cards${yourTurn && phase === "playing" && legal.length ? " match-cards-selecting" : ""}`}>
               {hand.map((card, index) => (
                 <PlayingCard key={card} card={card} pending={pending === card} playable={canAct && !pending && legal.includes(card)}
                   highlighted={legal.includes(card)} table={felt} selected={canAct && selectedCard === card}
@@ -332,10 +369,11 @@ export default function MatchTable({ view, ready, connected, command, serverOffs
       {!active && !revealing && (
         phase === "side-result" ? <section className="online-panel match-results" aria-label="Side game results">
           <div className="match-results-heading"><h2>Side game results</h2>{next}</div>
+          {board && <ScoreTable view={view} board={board} />}
           <p>{side.outcome === "WIN" ? "High call made" : "High call missed"}. Regular deal {round} keeps its dealer.</p>
         </section> : <DealResults snapshot={snapshot} view={view} next={next} command={command} ready={ready} />
       )}
-      {!active && !revealing && snapshot && <GameTotals summary={snapshot.summary} />}
+      {phase === "between" && !revealing && !side && snapshot && <GameTotals summary={snapshot.summary} />}
     </>
   );
 }

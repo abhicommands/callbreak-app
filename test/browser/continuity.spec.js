@@ -29,6 +29,15 @@ async function playOnlineGame(origin, id, actors) {
     expect(host.view.phase).toBe("playing");
     if (!round) expect(host.view.side.bid).toBe(8);
     for (let index = 0; index < 48; index++) await command("play");
+    if (!round) {
+      const result = host.page.getByRole("region", { name: "Side game standings" });
+      await expect(result).toBeVisible({ timeout: 10_000 });
+      await expect(result).toContainText("Game 3 · 8 bid");
+      await expect(result.getByRole("columnheader", { name: "Net" })).toBeVisible();
+      await expect(result.locator("tbody tr td:last-child")).toHaveText(
+        host.view.side.outcome === "WIN" ? ["+6.0", "-2.0", "-2.0", "-2.0"] : ["+2.0", "+2.0", "+2.0", "-6.0"]);
+      await expect(host.page.getByRole("region", { name: "Current game totals" })).toHaveCount(0);
+    }
     expect(host.view.phase).toBe(!round ? "side-result" : round < 5 ? "between" : "finished");
   }
   if (host.view.scores.summary.pendingTie.length) await command("settle", { splitTie: true });
@@ -45,7 +54,7 @@ test("one ledger keeps manual and online games, identities, history, and balance
     // Create the permanent link, record a complete in-person game, and settle it.
     const creator = await browser.newPage(phone);
     await creator.goto(`${worker.origin}/ledger`);
-    for (const [index, name] of names.entries()) await creator.getByLabel(`Player ${index + 1}`).fill(name);
+    for (const [index, name] of names.entries()) await creator.getByRole("textbox", { name: `Player ${index + 1}`, exact: true }).fill(name);
     await creator.getByRole("button", { name: "Create Ledger" }).click();
     await expect(creator).toHaveURL(/\/ledger\/[a-f0-9]{32}$/);
     const ledgerUrl = creator.url();
@@ -89,6 +98,7 @@ test("one ledger keeps manual and online games, identities, history, and balance
       await page.getByRole("button", { name: "Join as player" }).tap();
       if (name === names[0]) {
         await page.getByRole("button", { name: "Play online", exact: true }).tap();
+        await page.getByText("Rules & payouts", { exact: true }).tap();
         await page.getByRole("button", { name: "Untimed" }).tap();
         await page.getByRole("button", { name: "Create online game" }).tap();
         await expect(page.getByLabel("Invite link", { exact: true })).toHaveValue(ledgerUrl);

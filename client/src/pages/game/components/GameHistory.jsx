@@ -101,24 +101,13 @@ function HistoryBrowser({ path, revision }) {
         setBefore(page.nextBefore);
       } catch (err) { setError(err.message); }
     }}>Load older games</button>}
-    <div className="record-list" aria-label="Games by number" role="group">
-      {entries.map((item) => <button key={item.gameId} aria-pressed={selected === item.gameId}
-        onClick={() => setChoice(item.gameId)}>
-        <b>Game {number(item)} · {types[item.gameType]}</b>
-        <span>{mode(item)} · {item.practice ? "Practice" : item.status}</span>
-      </button>)}
-    </div>
     {result?.id !== selected ? <p role="status">Loading game…</p> :
       result.error ? <p role="alert">{result.error}</p> : <Record key={selected} record={result.record} />}
   </div>;
 }
 
-export default function GameHistory({ game, revision, open, onToggle }) {
+export default function GameHistory({ game, revision }) {
   return <div id="game-history" className="ledger-archive">
-    <button aria-expanded={open} onClick={onToggle}>
-      {game.mode === "online" ? "Game history" : open ? "Hide Game History" : "View Game History"}
-      <span aria-hidden="true">{open ? "−" : "＋"}</span>
-    </button>
-    {open && <HistoryBrowser path={ledgerPath(game.seriesId) + "/history"} revision={revision} />}
+    <HistoryBrowser path={ledgerPath(game.seriesId) + "/history"} revision={revision} />
   </div>;
 }

@@ -76,14 +76,16 @@ function NextGame({ game, ownerId, busy, start, nextPlayerId }) {
             <label>Your seat<select name="host" defaultValue={seats[0]}>{humans.map((m) =>
               <option key={m.id} value={m.id}>{m.name} · #{m.id}</option>)}</select></label>)}
         </fieldset>
-        <SettingsFields online={mode === "online"} settings={{ ...game.settlementConfig, ...game.pace, ...game.tableOptions, minimumBid: game.minimumBid }} />
+        <details className="setup-options"><summary>Rules &amp; payouts</summary>
+          <SettingsFields online={mode === "online"} settings={{ ...game.settlementConfig, ...game.pace, ...game.tableOptions, minimumBid: game.minimumBid }} />
+        </details>
         <button className="ledger-primary" disabled={busy}>Create {mode === "online" ? "online" : "in-person"} game</button>
       </form>
     </details>
   </>;
 }
 
-export default function PlayActions({ snapshot, editorKey, hostId, busy, command, openRound, onPlay }) {
+export default function PlayActions({ snapshot, editorKey, hostId, busy, command, openRound, onPlay, onBalances }) {
   const { game, summary, onlineTable, tableEnded, nextPlayerId } = snapshot;
   const navigate = useNavigate();
   const [notice, setNotice] = useState("");
@@ -114,7 +116,7 @@ export default function PlayActions({ snapshot, editorKey, hostId, busy, command
   return <div className="ledger-play">
     {online && !onlineTable && !finished && editorKey && !summary.pendingTie?.length &&
       <p className="ledger-note">This backup contains recorded scores and completed deals. Private hands stay on the original table.
-        To play here, <a href="#balances">end the current game under Balances</a> and choose a new game.</p>}
+        To play here, <a href="#balances" onClick={onBalances}>end the current game under Balances</a> and choose a new game.</p>}
     {online && onlineTable && !tableEnded && <div className="play-actions">
       <Link className="ledger-primary" to={"/play/" + id}>{finished ? "Online table" : "Resume online game"}</Link>
     </div>}

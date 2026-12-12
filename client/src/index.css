@@ -45,8 +45,8 @@ td {
 
 .ledger-layout {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(290px, 1fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(312px, 1fr);
+  gap: 0 16px;
 }
 
 .ledger-sidebar {
@@ -94,8 +94,6 @@ td {
   }
 }
 
-.ledger-jumps { display: flex; gap: 16px; }
-.ledger-jumps a, .ledger-options summary { display: inline-flex; min-height: 44px; align-items: center; color: #203751; font-weight: 650; }
 .ledger-options summary { display: list-item; align-content: center; cursor: pointer; }
 .ledger-controls { margin-top: 12px; }
 .ledger-controls button { min-height: 44px; padding: 8px 12px; margin-right: 4px; border: 1px solid #52647b; border-radius: 8px; background: #263955; color: white; font: inherit; }

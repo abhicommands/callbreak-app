@@ -122,7 +122,7 @@ export default function RoundCard({
           flexWrap: "wrap",
         }}
       >
-        <h3 style={{ margin: 0 }}>Round {roundNumber}</h3>
+        <h3 style={{ margin: 0 }}>Deal {roundNumber}</h3>
         <span style={{ color: statusColor }}>{statusLabel}</span>
       </div>
 
@@ -148,9 +148,9 @@ export default function RoundCard({
         <thead>
           <tr>
             <th style={{ ...thStyle, textAlign: "left" }}>Player</th>
-            <th style={thStyle}>Bid (1–13)</th>
-            <th style={thStyle}>Actual (0–13)</th>
-            <th style={thStyle}>Round Pts</th>
+            <th style={thStyle}>Bid</th>
+            <th style={thStyle}>Won</th>
+            <th style={thStyle}>Pts</th>
           </tr>
         </thead>
         <tbody>
@@ -229,17 +229,12 @@ export default function RoundCard({
         }}
       >
         {isAdmin && isEditingBids && <div style={pillStyle}>
-          Live Total: <b style={{ marginLeft: 6 }}>{bidTotalLive}</b>
-          {roundNumber !== 5 && (
-            autoAwardEnabled && allBidsFilled && bidTotalLive < 10 ? (
-              <span style={{ marginLeft: 6 }}>• Auto-award ready</span>
-            ) : !autoAwardEnabled ? (
-              <span style={{ marginLeft: 6 }}>• Auto-award off</span>
-            ) : null
-          )}
+          Bids <b style={{ marginLeft: 6 }}>{bidTotalLive}</b>
+          {roundNumber !== 5 && autoAwardEnabled && allBidsFilled && bidTotalLive < 10 &&
+            <span style={{ marginLeft: 6 }}>· Auto-award ready</span>}
         </div>}
 
-        {bidTotalCommitted != null && (
+        {bidTotalCommitted != null && !isEditingBids && (
           <div
             style={{
               ...pillStyle,
@@ -247,7 +242,7 @@ export default function RoundCard({
               borderColor: "var(--tint)",
             }}
           >
-            Committed Total: <b style={{ marginLeft: 6 }}>{bidTotalCommitted}</b>
+            Bids <b style={{ marginLeft: 6 }}>{bidTotalCommitted}</b>
           </div>
         )}
 
@@ -260,7 +255,7 @@ export default function RoundCard({
             }}
             title="13 − sum(typed actuals)"
           >
-            Remaining: <b style={{ marginLeft: 6 }}>{remainingActuals}</b>
+            Tricks left <b style={{ marginLeft: 6 }}>{remainingActuals}</b>
           </div>
         )}
 

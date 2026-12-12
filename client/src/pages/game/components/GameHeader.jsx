@@ -6,7 +6,7 @@ export default function GameHeader({ game, connected }) {
   const online = game.mode === "online";
   return <header className="ledger-mast">
     <div className="ledger-meta">
-      {online ? <h1>Online Callbreak Ledger</h1> : <span>In person · Callbreak Ledger</span>}
+      {online ? <h1>Online Callbreak Ledger</h1> : <span>In person</span>}
       <span className="sync-state" data-online={connected || undefined}>Live sync: {connected ? "Online" : "Reconnecting"}</span>
     </div>
     {online ? <h2>Game {number} · {game.name}</h2> : <h1>{game.name}</h1>}

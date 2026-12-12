@@ -14,7 +14,7 @@ export default function AdminActions({
 }) {
   if (pendingTie.length) return <TieSettlement players={pendingTie} previews={tiePreviews} ready={!saving}
     onSettle={isAdmin ? onResolveGame : null} />;
-  if (!isAdmin) return null;
+  if (!isAdmin || (!canResolve && !settlementApplied)) return null;
 
   return (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
