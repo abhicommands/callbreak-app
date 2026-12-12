@@ -123,14 +123,32 @@ test("practice fits small screens, keeps personal preferences and supports singl
     await expect(hand).toHaveCount(12);
     await page.setViewportSize({ width: 844, height: 390 });
     await button("Full screen").tap();
+    await expect(button("Exit full screen")).toHaveAttribute("aria-pressed", "true");
     await expect(legal).toBeVisible({ timeout: 8000 });
     await save("expanded");
     await swipe(-36, 0);
     await expect(hand).toHaveCount(11);
+    await expect(page.locator(".playing-card-drag")).toHaveCount(0);
+    const inputEvents = await button("Scores").evaluateHandle(button => {
+      const events = [];
+      for (const type of ["pointerdown", "pointerup", "pointercancel", "touchend", "click"]) {
+        button.addEventListener(type, () => events.push(type), { once: true, passive: true });
+      }
+      return events;
+    });
     await button("Scores").tap();
+    await expect(board, `Scores should open after a swipe. Input received: ${await inputEvents.jsonValue()}`).toBeVisible();
+    await inputEvents.dispose();
     await expect(scorecard.locator("tbody tr").first().locator("td")).toHaveCount(4);
     await expect(scorecard.locator("tbody tr").first().locator("td").first()).not.toBeEmpty();
     await save("landscape-scores");
+    await button("Close scores").tap();
+    // A completed touch can reach the control without a follow-up mouse click.
+    // Keep the ordinary tap above and exercise this path independently.
+    await button("Scores").evaluate(element => element.addEventListener("touchend",
+      event => event.preventDefault(), { once: true, passive: false }));
+    await button("Scores").tap();
+    await expect(board).toBeVisible();
     await button("Close scores").tap();
     await button("Exit full screen").tap();
     await page.setViewportSize({ width: 390, height: 730 });
