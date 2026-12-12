@@ -400,6 +400,8 @@ test("four authenticated players rebid the same cards, recover seats, substitute
       }
     }), 48);
     assert.equal(recoveredHost.view.phase, "side-result");
+    assert.deepEqual(recoveredHost.view.side.wins, recoveredHost.view.seats.map(player => player.wins));
+    assert.equal(recoveredHost.view.side.wins.reduce((total, won) => total + won, 0), 13);
     assert.equal(recoveredHost.view.scores.summary.highBids.length, attempt + 1);
     assert.equal(recoveredHost.view.scores.game.roundData[2], undefined);
     await game.apply(recoveredHost, "next");

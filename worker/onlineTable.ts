@@ -317,14 +317,16 @@ export class OnlineTable {
       reactions: Object.fromEntries(Object.entries(room.reactions ?? {}).filter(([, reaction]) => now - reaction.at < 2500)),
       autoNotice: seat >= 0 ? room.notices?.[room.seats[seat]!.id] : undefined,
       turnVersion: turnVersion(room), round: room.round, dealer: deal?.side?.bidder ?? room.dealer,
-      prepared: Boolean(room.prepared), regularDealer: room.dealer, side: deal?.side, revealUntil: until,
+      prepared: Boolean(room.prepared), regularDealer: room.dealer, revealUntil: until,
+      // Keep final trick counts even if a seat is vacated on the results screen.
+      side: deal?.side && { ...deal.side, wins: deal.wins },
       gameIndex: room.gameIndex ?? Number(room.hasLedger),
       settings: room.settings, now,
       pending: room.pending.some((entry) => entry.token === token && entry.until > now),
       requests: host ? room.pending.filter((entry) => entry.until > now).map(({ id, name }) => ({ id, name })) : [],
       seats: room.seats.map((player, index) => player && {
         ...identity(player), host: player.token === captain(room), online: online[index], left: Boolean(player.left), reserved: Boolean(player.token && !player.left),
-        bidderName: deal?.bidders?.[index]?.name,
+        bidderId: deal?.bidders?.[index]?.id, bidderName: deal?.bidders?.[index]?.name,
         bid: deal?.side && deal.side.bidder !== index ? null : deal?.bids[index] ?? null,
         wins: deal?.wins[index] ?? 0,
         cards: room.settings?.showBacks === false && index !== seat ? undefined : deal?.hands[index].length ?? 0,

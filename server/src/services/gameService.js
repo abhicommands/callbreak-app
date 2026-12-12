@@ -593,6 +593,7 @@ export function getSummary(game) {
   const pendingTie = pendingSettlementTie(game);
   const tiePreviews = Object.fromEntries(pendingTie.map(({ id }) => [id, computeFinalSettlement(game, { winnerId: id })]));
   if (pendingTie.length) tiePreviews.split = computeFinalSettlement(game, { splitTie: true });
+  const lastSide = game.mode === "online" ? game.sideGames?.at(-1) : null;
   const regularPayouts = { ...gameUnits, ...game.lastSettlementResult?.perPlayerDelta };
   for (const [from, to, units] of game.practice ? [] : [...highBids.flatMap(highBidTransfers), ...fromSettlement]) {
     gameUnits[from] -= units;
@@ -605,6 +606,9 @@ export function getSummary(game) {
     payouts: Object.fromEntries(payoutEntries),
     gamePayouts: Object.fromEntries(Object.entries(gameUnits).map(([id, units]) => [id, balanceFromUnits(units)])),
     highBids,
+    ...(lastSide && { latestSide: {
+      displayNumber: lastSide.displayNumber, payouts: lastSide.payouts,
+    } }),
     transfersDue: paymentTransfers(game.balanceUnits),
     scoredPlayerIds: [...new Set(Object.values(game.roundData).flatMap(({ bids }) => Object.keys(bids)))],
     regularPayouts,

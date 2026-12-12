@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { tableStandings } from "../server/src/services/tableStandings.js";
 import {
   applyCommand, createGame, getSummary, historyEntries, historyFor, publicGame, upgradeHistory,
 } from "../server/src/services/gameService.js";
@@ -201,4 +202,60 @@ test("a side-only substitute does not invalidate the regular game's payout or re
   assert.deepEqual(getSummary(game).payouts, { 1: 40, 2: 5, 3: 0, 4: -15, 5: -30 });
   const next = applyCommand(game, "group-next", { mode: "manual", players, dealerId: "4", settings: {} }, 170);
   assert.deepEqual(next.pace, game.pace);
+});
+
+test("the table shows earned points, misses only when certain, and credits the original bidder once", () => {
+  const game = create({ mode: "online" });
+  const players = game.players;
+  const seats = players.map((player, i) => ({ ...player, bid: bids[player.id], wins: [5, 2, 0, 4][i] }));
+  const standings = (phase) => tableStandings({
+    seats, phase, round: 2, scores: { game: publicGame(game), summary: getSummary(game) },
+  }).rows;
+  applyCommand(game, "record-online-round", { players, round: 1, bids, actuals: bids }, 101);
+  applyCommand(game, "record-online-bids", { players, round: 2, bids }, 102);
+  Object.assign(seats[0], { id: "5", name: "E", bidderId: "1", bidderName: "A" });
+  const live = standings("playing");
+  assert.deepEqual(live.map(p => [p.name, p.points]), [["A", 8.1], ["D", 6.1], ["B", 3], ["C", 0]]);
+  assert.equal(live[2].deal, undefined);
+  assert.equal(live[3].deal, -3);
+  applyCommand(game, "record-online-round", { players, round: 2, bids, actuals: { 1: 5, 2: 4, 3: 0, 4: 4 } }, 103);
+  assert.equal(standings("between")[0].points, 8.1);
+});
+
+test("an eight or ten call shows only its own tricks and posted payout, even in the same round", () => {
+  const game = create({ mode: "online" });
+  const players = game.players;
+  const seats = players.map((player, i) => ({ ...player, wins: i === 0 ? 13 : 0 }));
+  for (const bid of [8, 10]) {
+    const side = { bidder: 1, bid, outcome: null };
+    const live = () => tableStandings({ seats, round: 1, side, scores: { game: publicGame(game), summary: getSummary(game) } });
+    applyCommand(game, "start-online-side", { players, round: 1, bids: { ...bids, 2: bid }, bidderId: "2" }, 101);
+    assert.ok(live().rows.every(p => p.payout === undefined && !("points" in p)));
+    applyCommand(game, "score-online-side", { round: 1, won: 0, remaining: 0 }, 102);
+    side.outcome = "LOSS";
+    applyCommand(game, "close-online-side", { round: 1, tricks: makeLog(players, 1) }, 103);
+    const { caller, number, rows, pool } = live();
+    assert.equal(number, bid === 8 ? 2 : 3);
+    assert.equal(caller.name, "B");
+    assert.equal(pool, bid === 8 ? 30 : 60);
+    assert.deepEqual(rows.map(p => p.payout), [pool / 3, pool / 3, pool / 3, -pool]);
+  }
+});
+
+test("posted standings survive a vacant seat and a new occupant between deals", () => {
+  const game = create({ mode: "online" });
+  const players = game.players;
+  const seats = [null, { id: "5", name: "E" }, ...players.slice(2)];
+  const board = side => tableStandings({ seats, round: 1, side, phase: side ? "side-result" : "between",
+    scores: { game: publicGame(game), summary: getSummary(game) } });
+  applyCommand(game, "start-online-side", { players, round: 1, bids: { ...bids, 1: 10 }, bidderId: "1" }, 101);
+  applyCommand(game, "score-online-side", { round: 1, won: 13, remaining: 0 }, 102);
+  applyCommand(game, "close-online-side", { round: 1, tricks: makeLog(players, 0) }, 103);
+  const side = board({ bidder: 0, bid: 10, outcome: "WIN", wins: [13, 0, 0, 0] });
+  assert.equal(side.caller.name, "A");
+  assert.equal(side.caller.wins, 13);
+  assert.equal(side.remaining, 0);
+  assert.deepEqual(side.rows.map(p => [p.id, p.payout]), [["1", 60], ["2", -20], ["3", -20], ["4", -20]]);
+  applyCommand(game, "record-online-round", { players, round: 1, bids, actuals: bids }, 104);
+  assert.deepEqual(board().rows.map(p => [p.name, p.wins, p.points]), [["A", 4, 4], ["B", 3, 3], ["C", 3, 3], ["D", 3, 3]]);
 });
