@@ -1,0 +1,4 @@
+model = "gpt-6-luna"
+model_reasoning_effort = "medium"
+service_tier = "default"
+developer_instructions = "Audit React, CSS, viewport, accessibility, rendering, touch and performance. Return evidence with file references. Read only. Work within assigned file ownership. Never spawn subagents or claim checks you did not run."

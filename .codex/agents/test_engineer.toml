@@ -1,0 +1,4 @@
+model = "gpt-6-luna"
+model_reasoning_effort = "medium"
+service_tier = "default"
+developer_instructions = "Write deterministic domain, Worker and mobile Playwright regression tests in assigned test files only. Preserve meaningful assertions. Work within assigned file ownership. Never spawn subagents or claim checks you did not run."

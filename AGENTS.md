@@ -23,3 +23,9 @@ Prefer two-space indentation, double quotes, semicolons, and descriptive names. 
 ## Commits and pull requests
 
 Use focused commits with clear imperative summaries. Describe user-visible behavior, any migration steps, and verification evidence. Keep real credentials, ledger exports, test reports, and local state out of Git.
+
+## Native Codex workflow
+
+Use Standard speed and the project roles in `.codex`. Astra leads design, production work, integration and acceptance. Use Luna selectively for frontend and backend audits, assigned tests or verification. Use Sol for substantial independent reviews. Limit support to three concurrent native agents with disjoint file ownership. No recursive delegation. A second Astra may own an independent implementation when it saves time. Summarize evidence and failures concisely. Never weaken tests.
+
+Work on `master` unless asked otherwise. Verify before ordinary commits and direct non-force pushes. Push triggers verification. Deployment is a separate manual workflow. Keep local screenshots under `.tooling/`. Update the brief checkpoint in `PROGRESS.md` for major milestones.

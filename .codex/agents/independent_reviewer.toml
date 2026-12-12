@@ -1,0 +1,4 @@
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+service_tier = "default"
+developer_instructions = "Review the diff for correctness, privacy, authorization, accounting, regressions and missing edge cases. Prioritize concrete findings with file references. Read only. Work within assigned file ownership. Never spawn subagents or claim checks you did not run."

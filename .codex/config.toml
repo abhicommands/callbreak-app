@@ -1,0 +1,31 @@
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+service_tier = "default"
+
+[agents]
+max_concurrent_threads_per_session = 3
+max_depth = 1
+
+[agents.lead_engineer]
+description = "Own requirements, product design, architecture, integration, production code, hard debugging and final acceptance."
+config_file = "agents/lead_engineer.toml"
+
+[agents.frontend_auditor]
+description = "Audit React, CSS, viewport, accessibility, rendering, touch and performance. Return evidence with file references. Read only."
+config_file = "agents/frontend_auditor.toml"
+
+[agents.backend_auditor]
+description = "Audit game rules, Worker authorization, private views, storage, alarms, reconnect and payments. Report reproducible issues and escalate complex findings. Read only."
+config_file = "agents/backend_auditor.toml"
+
+[agents.test_engineer]
+description = "Write deterministic domain, Worker and mobile Playwright regression tests in assigned test files only. Preserve meaningful assertions."
+config_file = "agents/test_engineer.toml"
+
+[agents.verification_engineer]
+description = "Run the agreed checks. Summarize failures with exit codes, reproductions and relevant lines. Do not change application files."
+config_file = "agents/verification_engineer.toml"
+
+[agents.independent_reviewer]
+description = "Review the diff for correctness, privacy, authorization, accounting, regressions and missing edge cases. Prioritize concrete findings with file references. Read only."
+config_file = "agents/independent_reviewer.toml"

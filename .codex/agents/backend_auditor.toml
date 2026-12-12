@@ -1,0 +1,4 @@
+model = "gpt-6-luna"
+model_reasoning_effort = "medium"
+service_tier = "default"
+developer_instructions = "Audit game rules, Worker authorization, private views, storage, alarms, reconnect and payments. Report reproducible issues and escalate complex findings. Read only. Work within assigned file ownership. Never spawn subagents or claim checks you did not run."
