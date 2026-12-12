@@ -1,6 +1,6 @@
 # Callbreak
 
-Play four-player Callbreak online or keep a live scoreboard and series ledger for in-person play. React/Vite serves the interface. Cloudflare Workers serves the UI and API from one origin. Each series or online table has its own SQLite-backed Durable Object.
+Play four-player Callbreak online or keep a live scoreboard and series ledger for in-person play. React/Vite serves the interface. Cloudflare Workers serves the UI and API from one origin. One SQLite-backed Durable Object holds each group's ledger and its online table.
 
 ## Start from a fresh clone
 
@@ -29,19 +29,32 @@ Open `http://127.0.0.1:8787`. The dev command builds the frontend and starts the
 
 The browser and API test suites each start Wrangler with a temporary directory. Local data, the named Cloudflare preview environment, and the production namespace are isolated. The old Express server kept games in memory and was replaced by the Worker. Scoring remains in JavaScript under `server/src`.
 
-## Pull requests
+## Verification and release
+
+Push verified commits directly to `master`. Pushes run verification only. To publish, run the **Ledger** workflow manually from `master` and choose preview or production. Publishing requires successful verification and runs a smoke test.
 
 The **Verify ledger** check runs a clean install, dependency audit, lint, scoring tests, a real local Worker, and Chromium and WebKit tests. It also checks both Cloudflare bundles with dry runs. Keep gameplay rules in the shared JavaScript scoring code so another mode can reuse them.
+
+To check the two bundles locally, run `npm run deploy:check -- --env ""` and `npm run deploy:check -- --env preview`. Set `TABLE_SCREENSHOTS=1` for the browser suite to save ignored mobile screenshots under `.tooling/screens/`.
+
+## One link for the group
+
+1. Choose **Callbreak Ledger**, enter four distinct names and create the ledger. The first player owns it. Save the link from **Copy ledger link**. The group keeps this same `/ledger/<id>` address across games, including those started from **Callbreak Online**.
+2. Score physical cards here or choose **Play online** before entering a score. After settlement the owner can choose either mode, update the stakes, and set the seating and dealer. The previous last-place player is the default next dealer.
+3. To change devices, open the link and enter the exact registered name, including capitalization. The new session takes over that identity and revokes the old seat. When returning on the same device, use **Resume online game**. The table is also reachable at `/play/<id>`.
+4. **Game history** lists each regular game and each high call separately. **Game Log** shows completed online rounds by player and trick. Gold marks the lead and green marks the winner. Swipe horizontally on a narrow screen. Physical games and older games without recorded cards have scores only.
+
+**Keep the link within a trusted group.** Anyone with the link can read the roster, balances and history, and can claim any registered human name, including the ledger owner. Claiming a name does not prove identity. The server checks the current session and filters private hands. Optional recovery codes still work.
 
 ## Play online locally
 
 1. After starting the Worker with `npm run dev`, open `http://127.0.0.1:8787` and choose **Callbreak Online**. Pick the pace and payouts, create a table, and copy the invite link. The host can still edit these settings from the lobby.
 2. Open the invite in three other browser profiles. For example, use Chrome normal, Chrome Incognito, Safari, and Brave. Tabs in the same profile share a seat. Multiple incognito windows from the same browser can share an incognito profile.
-3. Join from each profile and start once all four seats are reserved. The game draws the first dealer and shuffles seats unless the host sets an order under **Table controls → Arrange seats**. Drag a handle or use the arrows. Between deals, a new order takes effect on the next deal. Bidding and play go to the right around the table. With the default minimum total of 9, bid 2 in all four seats to see a rebid with the same hands, then bid 3, 2, 2, 2. Legal cards rise on your turn. Tap a legal card to select it, tap it again to play, or drag it onto the table. The table plays the last card from each hand in turn and settles the final trick automatically.
-4. Close a guest tab and continue playing. Reopen the invite in the same profile to see the current hand and turn. To try a lost seat code, close the guest tab and request a seat from a fresh profile. The host can restore the offline seat during the deal. Between deals, the host can assign a new player to a guest seat. Previously played deals keep the original names and points.
+3. Join from each profile and start once all four seats are reserved. For solo practice, use **Fill with bots** and choose a bot pace in the lobby. Games with bots keep scores and card logs and leave all balances unchanged, including on high calls. The game draws the first dealer and shuffles seats unless the host sets an order under **Table controls → Arrange seats**. Drag a handle or use the arrows. Between deals, a new order takes effect on the next deal. Bidding and play go to the right around the table. With the default minimum total of 9, bid 2 in all four seats to see a rebid with the same hands, then bid 3, 2, 2, 2. Legal cards rise on your turn. Tap a legal card to select it, tap it again to play, or drag it onto the table. The table plays the last card from each hand in turn and settles the final trick automatically.
+4. Close a guest tab and continue playing. Reopen the ledger and resume in that profile or join by the same name on another device. The host can restore the offline seat during the deal. Between deals, the host can assign a new player to a guest seat. Previously played deals keep the original names and points.
 5. **This deal** shows the current calls and tricks. Deal results appear after the last card. **Play again** begins another five-deal game with the same invitation, archived scores, and carried balances. Use **Open ledger** to view past games or **Table controls** to export or end the table.
 
-Use the appearance selector for Green felt, Light, or Dark. The browser remembers the choice for the table and ledger. During play, **Full screen** expands the table and hand. **Exit full screen** returns to the page.
+Use the appearance selector for Green felt, Light, or Dark. The browser remembers the choice for the table and ledger. During play, **Full screen** expands the table and hand. **Exit full screen** returns to the page. Browsers without native fullscreen use an expanded layout. Home Screen installation is optional. Use **Table controls** to choose double or single taps, music and sound effects. The host can hide remaining-card indicators for everyone.
 
 **Fast** allows 8 seconds to bid and 5 to play. **Standard** allows 20 and 15 seconds, **Relaxed** allows 35 and 25, and **Untimed** leaves both open. The host can set each timer independently. On timeout, the Worker chooses a bid from 1 to 4 or a random legal card. Turn deadlines continue while a player is away. In an untimed game, only the active seat needs to act.
 
@@ -53,9 +66,9 @@ Payout presets are 1/2/3, 5/10/15, and 10/20/30. The host can enter custom amoun
 
 Switching apps or losing a connection keeps the seat reserved. The table shows reconnection status on that seat’s turn. The host can use **Pause game** during bidding or play. **Resume game** continues the same turn with the time remaining. Explicitly leaving mid-deal stops play when that seat is due. The host can restore the same player or confirm a substitute for a vacant or disconnected seat. A deal is credited to the person who made its accepted bid.
 
-After the host has been offline for a minute, a connected seated player can choose **Take over hosting**. If all seated players disconnect, the turn clock freezes. After a minute away, the first seated player back hosts and can resume or explicitly start fresh. An abandoned table with no seated players present also lets an invite holder start fresh. After a finished game with no outstanding tie, the first player back can host a new four-seat lobby on the same link. Starting fresh retains posted payouts and history. Using the same seat code preserves a returning player’s identity and balances. Game hosting does not grant ledger payment or export permissions.
+After the host has been offline for a minute, a connected seated player can choose **Take over hosting**. If all seated players disconnect, the turn clock freezes. After a minute away, the first seated player back hosts and can resume or explicitly start fresh. An abandoned table with no seated players present also lets an invite holder start fresh. After a finished game with no outstanding tie, the first player back can host a new four-seat lobby on the same link. Starting fresh retains posted payouts and history. Game hosting does not grant ledger payment or export permissions.
 
-A silent connection loss can take up to about a minute to register. Save the private seat code and host recovery code from **Reconnect from another browser**. A successful host recovery replaces the previous host seat code. Joining by name alone grants no access to an existing seat's cards.
+A silent connection loss can take up to about a minute to register. Seat and host recovery codes remain available as a fallback. A successful host recovery replaces the previous host seat code.
 
 Reuse the regular table invite or ledger link for future games. In the ledger, **Balances** shows running amounts, **Settle up** previews transfers, and **Confirm paid** saves a payment receipt. After the game ends, **Start a new game** in the ledger lets the ledger owner choose the mode, players, rules, and stakes. Previous receipts remain in game history.
 
@@ -65,20 +78,20 @@ Reuse the regular table invite or ledger link for future games. In the ledger, *
 - With auto-award enabled, saved calls totaling under 10 in rounds 1–4 score bid + 0.1. An 8+ bid opens a side game. Resolve or cancel it, then submit regular bids for that same round.
 - Change the seating and next dealer for upcoming rounds from **Seating & Dealer**. Pregame substitutions preserve a benched player's balance. The previous game's last-place player deals first in the next game.
 - The settlement ranks the exact scores 1 through 5 in any order first, five identical scores second, then other totals. Second-, third-, and fourth-place weights are doubled for a winner over 20 and doubled again for any loser below zero. Weights and stakes accept up to three decimal places and a maximum of 10,000. Balances are stored as integer millionths.
-- **Copy Viewer Link** gives viewers `/ledger/<seriesId>`. It follows the active game and can open settled history. **Editor Access** shows the private editor code. Enter it from **Unlock Editing** to edit on another browser. Save the recovery code when creating the ledger. **Use Recovery Code** replaces the editor code and invalidates the old one. Keep both codes in a password manager and share only the viewer link with spectators.
+- **Editor Access** and **Unlock Editing** support existing editor codes. **Use Recovery Code** replaces the editor code and invalidates the old one. Keep any saved codes private.
 
 ## Try the in-person ledger locally
 
-1. Choose **Callbreak Ledger** from the home page and select **Create Ledger**. Copy the viewer link and open it in a private browser window to see the read-only view.
+1. Choose **Callbreak Ledger** from the home page and select **Create Ledger**. Copy the ledger link and open it in a private browser window to follow the live scores without claiming a name.
 2. For these examples, assign the numbers to **Player 1** through **Player 4** by name. Enter bids of `4, 2, 2, 2` and actuals of `5, 2, 3, 3` in round 1. Enter bids of `4, 1, 1, 1` in round 2 to try an auto-award.
 3. Enter bids of `4, 2, 2, 2` in round 3. Player 1 should show **8.2 Confirmed** and **12.2 If call made** in both windows. Save actuals of `3, 4, 3, 3` in round 3. Both totals should become **4.2**.
-4. Enter a bid of 8 or more in round 4 to try the side game. Resolve or cancel it, then enter regular bids for the same round. To check history, finish all five rounds, resolve the game, and start the next game. The viewer link stays the same.
+4. Enter a bid of 8 or more in round 4 to try the side game. Resolve or cancel it, then enter regular bids for the same round. To check history, finish all five rounds, resolve the game, and start the next game. The ledger link stays the same.
 
 ## Backups and API
 
-Paid-up groups and unused rooms expire after seven days without a saved action or a recognized member visit. Anonymous views and socket heartbeats do not extend retention. An idle group with outstanding balances retains its ledger and history and closes abandoned play. New visits and payments restart the inactivity period.
+Saved ledgers have no inactivity deadline by default. An unused online lobby without a ledger expires after seven days. The optional `LEDGER_IDLE_SECONDS` override enables timed retention for tests. Existing ledgers keep their links and regular game IDs. The Worker assigns display numbers and indexes previous high calls on first load. It never reconstructs missing card plays from scores.
 
-Use **Export Ledger** while editing to save a versioned JSON backup. The download includes the series events needed to replay scores, balances, side games, and settled history. **Restore Backup** under **Callbreak Ledger** validates and replays the file into a fresh series with a new viewer URL, private credentials, and a fresh seven-day window. The source ledger keeps its own expiration date and link. The first format supports 5,000 accepted operations per series and a 4 MiB restore request.
+Use **Export Ledger** to save a private JSON backup. **Restore Backup** replays the events into a new ledger with a fresh link and credentials. Restore accepts up to 10,000 events and 8 MiB. Larger ledgers can continue playing and exporting, but cannot be imported through this endpoint. Completed online logs are included. Live private hands and seat credentials are excluded. Close an unfinished restored online game from the ledger before starting a new one.
 
 The public API exposes `GET /api/ledger/<seriesId>/snapshot`, `/socket` (a read-only, hibernating WebSocket), and `/history` or `/history/<gameId>`. HTTP and WebSocket snapshots share a version and a monotonically increasing series revision. The browser refreshes over HTTP when reconnecting.
 
