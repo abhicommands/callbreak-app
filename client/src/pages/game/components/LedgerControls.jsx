@@ -1,9 +1,9 @@
 import React, { useState } from "react";
-import { formatBalance } from "./ui.js";
+import { money } from "./ui.js";
 
-function TransferList({ transfers, names }) {
+function TransferList({ transfers, names, currency }) {
   return <ul className="transfers">{transfers.map(({ from, to, amount }) =>
-    <li key={from + ":" + to}><span>{names.get(from)} pays {names.get(to)}</span><b>{formatBalance(amount)}</b></li>)}</ul>;
+    <li key={from + ":" + to}><span>{names.get(from)} pays {names.get(to)}</span><b>{money(amount, currency)}</b></li>)}</ul>;
 }
 
 export function PaymentReceipts({ game }) {
@@ -12,7 +12,7 @@ export function PaymentReceipts({ game }) {
   return <details className="ledger-options"><summary>Payment receipts ({game.payments.length})</summary>
     {game.payments.map(({ at, transfers }, i) => <div key={i}>
       <h4>Paid · {new Date(at).toLocaleString()}</h4>
-      <TransferList transfers={transfers} names={names} />
+      <TransferList transfers={transfers} names={names} currency={game.currency} />
     </div>)}
   </details>;
 }
@@ -37,11 +37,11 @@ export default function LedgerControls({ snapshot, editorKey, busy, command }) {
   return <div className="ledger-controls">
     {Boolean(summary.transfersDue?.length) && (editorKey
       ? review ? <section><h3>Confirm these payments</h3>
-        <TransferList transfers={review.transfers} names={names} />
+        <TransferList transfers={review.transfers} names={names} currency={game.currency} />
         <button disabled={busy} onClick={() => submit("mark-paid", {}, review.revision)}>Confirm paid</button>
         <button disabled={busy} onClick={() => setReview(null)}>Cancel</button></section>
         : <button disabled={busy} onClick={() => setReview({ transfers: summary.transfersDue, revision })}>Settle up</button>
-      : <TransferList transfers={summary.transfersDue} names={names} />)}
+      : <TransferList transfers={summary.transfersDue} names={names} currency={game.currency} />)}
     <PaymentReceipts game={game} />
     {editorKey && !onlineTable && !finished && !summary.pendingTie?.length && <details className="ledger-options">
       <summary>End current game</summary><p>Keep recorded payouts and skip the remaining deals.</p>

@@ -4,11 +4,11 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 ## Integrated milestones
 
-- One Durable Object owns the roster, active game, receipts, balances and history. Both modes share the ledger URL. Existing regular IDs and old bookmarks remain valid. Open an old ledger to migrate its history in place.
-- Exact registered names move seats between devices. The first player owns a new in-person ledger. The online creator owns a new online ledger. Keep the URL private because anyone who knows it can read and claim names.
-- Regular and high-call games have independent display numbers and payouts. Completed online deals record each play and winner. Legacy games without card records remain score-only. Practice games leave financial balances untouched.
-- The table fits the visible mobile viewport. Scores follow the active regular or side game through the results screen. Each seat can choose single tap (default), double tap, card sounds and music on this device. A swipe toward the table works in either mode.
-- Hosting, joining, creating and restoring have separate forms. The ledger opens a single selected deal and keeps drafts across Game, Balances, History and More. Existing ledger links and financial rules are unchanged.
+- The production-only release uses the one-time Cloudflare migration `v2-clean-start` to replace the old `Ledger` class and clear all existing production games, sessions and balances. The named preview Worker retains its original binding. Future builds keep the new namespace.
+- All new games in either mode share the same group link, identities, history, balances and receipts. Use an exact registered name to move a seat, including the owner, to a different device. Anyone with the link can do this. Keep the link private. Hosts and editors can copy the invite or export a ledger without managing codes.
+- Scores, results and history use one notebook with player columns, score rows and totals. A high call has its own row and game log. The Worker advances 12 seconds after the final trick or the host can deal immediately. It waits for vacant seats or an empty table.
+- New ledgers use direct payout amounts (default USD 5/10/15) and retain the selected currency across modes. Practice leaves balances alone. Payouts are in Balances. Legacy backups preserve their effective rates.
+- The mobile table supports dark, light and green themes, individual sound and tap preferences, bounded swipes and animated seat changes. Direct reactions animate between players. The host can enable the optional played-card counter, which starts off.
 
 ## Verification and limits
 
@@ -16,4 +16,6 @@ Use Node 24.22.3. The Worker tests include real one-minute disconnect intervals.
 
 Browser coverage uses Chromium and WebKit emulation. Physical iOS and Android devices remain unverified. Restore requests are limited to 8 MiB and 10,000 events. Backups exclude unfinished private hands. Keep exported ledgers, temporary data and test artifacts out of Git.
 
-The checks include live leaderboard totals, 8 and 10 bid payout isolation, forced seat reassignment, short landscape screens, canceled gestures and personal settings. Browser cases run serially to keep the four-seat sessions isolated.
+The checks include live leaderboard totals, 8 and 10 bid payout isolation, exact-name migration to a fresh device, an automatic deal, short landscape screens, canceled gestures, private hand filtering, counter resets and personal settings. Browser cases run serially to keep the four-seat sessions isolated.
+
+For the clean-start release, lint and type checks, 38 domain and Worker tests, 18 mobile browser tests, the dependency audit and both Wrangler dry runs passed locally. The Chromium practice flow passed three further runs. Card audio and muting worked in both browser profiles. Ten viewport sizes per engine were checked for clipped controls and bidding overlap.

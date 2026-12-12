@@ -64,6 +64,7 @@ export default function RoundEditor({
 
   return (
     <RoundCard
+      currency={game.currency}
       roundNumber={round}
       info={info}
       players={players}

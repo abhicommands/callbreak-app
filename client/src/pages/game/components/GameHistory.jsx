@@ -1,54 +1,23 @@
 import React, { useEffect, useState } from "react";
 import { ledgerPath, request } from "../../../api.js";
-import GameTotals, { DealScores } from "./GameTotals.jsx";
+import Scorecard, { CallScorecard } from "./Scorecard.jsx";
 import GameLog from "./GameLog.jsx";
 import { PaymentReceipts } from "./LedgerControls.jsx";
-import { formatBalance } from "./ui.js";
 
 const types = { regular: "Regular", "eight-bid": "Eight-bid", "ten-bid": "Ten-bid" };
 const mode = (game) => game.mode === "online" ? "Online" : "In person";
 const number = (game) => game.displayNumber ?? game.gameIndex;
 
-function SideResult({ record }) {
-  const { players, bidderId, outcome, bid, payouts, multiplier, logs } = record;
-  const caller = players.find(({ id }) => id === bidderId);
-  const wins = logs?.[0]?.wins;
-  return <>
-    <h3>Game {number(record)} · {types[record.gameType]}</h3>
-    <p>{caller?.name} called {bid} · {outcome === "WIN" ? "Won" : outcome === "LOSS" ? "Lost" : record.status}
-      {multiplier != null && " · " + multiplier + "× payout"}</p>
-    <table className="online-scores">
-      <thead><tr><th scope="col">Player</th>{wins && <th scope="col">Won</th>}<th scope="col">Net payout</th></tr></thead>
-      <tbody>{players.map(({ id, name }, seat) => <tr key={id}>
-        <th scope="row">{name}</th>
-        {wins && <td>{wins[seat]}</td>}
-        <td>{formatBalance(payouts?.[id] ?? 0)}</td>
-      </tr>)}</tbody>
-    </table>
-  </>;
-}
-
 function Record({ record }) {
   const { game, summary } = record.ledger ?? {};
-  const config = record.settlementConfig ?? game.settlementConfig;
-  const finished = record.completedAt ?? (game && record.resolvedAt);
+  const { players, bidderId, outcome, bid, logs } = record;
   return <article className="game-record">
-    <div className="record-meta">
-      <span>{mode(record)} · {record.status}</span>
-      <span>{config.weights.join(" / ")} × {config.stake}</span>
-    </div>
-    {record.practice && <p className="practice-note">Practice with bots · No balance changes</p>}
-    {game ? <>
-      <h3>Game {number(record)} · {game.name}</h3>
-      <GameTotals summary={summary} archived={Boolean(game.settlementApplied || game.settlementSkipped || game.closedAt)} />
-      {game.settlementSkipped && <p>Payout skipped after substitutions.</p>}
-      <DealScores game={game} />
-      <PaymentReceipts game={game} />
-    </> : <SideResult record={record} />}
-    <p className="ledger-note">Started {new Date(record.createdAt).toLocaleString()}
-      {finished ? " · Finished " + new Date(finished).toLocaleString() :
-        record.resolvedAt && " · Posted " + new Date(record.resolvedAt).toLocaleString()}</p>
+    <h3>Game {number(record)} · {game?.name ?? types[record.gameType]}</h3>
+    {game ? <Scorecard game={game} summary={summary} /> :
+      <CallScorecard players={players.map((player, seat) => ({ ...player, wins: logs?.[0]?.wins?.[seat] }))}
+        caller={{ id: bidderId, bid }} outcome={outcome} />}
     {record.mode === "online" && <GameLog record={record} />}
+    {game && <PaymentReceipts game={game} />}
   </article>;
 }
 

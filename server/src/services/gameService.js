@@ -14,7 +14,7 @@ import {
   transfer,
   validAmount,
 } from "../utils/gameLogic.js";
-import { DEFAULT_MINIMUM_BID, tableSettings, validMinimumBid } from "./tableSettings.js";
+import { DEFAULT_CURRENCY, DEFAULT_MINIMUM_BID, tableSettings, validCurrency, validMinimumBid } from "./tableSettings.js";
 
 export { historyEntries, upgradeHistory };
 
@@ -77,6 +77,7 @@ function newGame(seriesId, gameIndex, source, dealerId, at) {
     practice: Boolean(source.practice || source.players.some(player => player.bot)),
     ...(source.tableOptions && { tableOptions: source.tableOptions }),
     name: source.name,
+    currency: source.currency ?? DEFAULT_CURRENCY,
     rounds: 5,
     createdAt: at,
     players: source.players.map((player) => ({ ...player })),
@@ -97,7 +98,7 @@ function newGame(seriesId, gameIndex, source, dealerId, at) {
 }
 
 export function createGame(seriesId, input, at, restoring = false) {
-  const { name, players, weights, stake = 1, startDealerIndex = 0, autoAwardEnabled = true, mode,
+  const { name, players, weights, stake = 1, currency = DEFAULT_CURRENCY, startDealerIndex = 0, autoAwardEnabled = true, mode,
     minimumBid = DEFAULT_MINIMUM_BID } = input;
   assert(Array.isArray(players) && players.length === 4, 400, "Provide exactly 4 players.");
   assert(Array.isArray(weights) && weights.length === 3 && weights.every((weight) => validAmount(weight)),
@@ -107,13 +108,14 @@ export function createGame(seriesId, input, at, restoring = false) {
   assert(typeof autoAwardEnabled === "boolean", 400, "Invalid auto-award setting.");
   assert(mode === undefined || mode === "online", 400, "Invalid ledger mode.");
   assert(validMinimumBid(minimumBid), 400, "Invalid minimum bid.");
+  assert(validCurrency(currency), 400, "Choose a supported ledger currency.");
 
   let pace;
   let tableOptions;
   if (input.pace !== undefined) {
     assert(isRecord(input.pace), 400, "Invalid game pace.");
-    const { bidSeconds, playSeconds, showBacks, botDelayMs } = tableSettings(input.pace);
-    tableOptions = { showBacks, botDelayMs };
+    const { bidSeconds, playSeconds, showBacks, cardCounter, botDelayMs } = tableSettings(input.pace);
+    tableOptions = { showBacks, cardCounter, botDelayMs };
     pace = { bidSeconds, playSeconds };
   }
   const roster = players.map((player, index) => ({ id: String(index + 1), name: requireName(player) }));
@@ -128,6 +130,7 @@ export function createGame(seriesId, input, at, restoring = false) {
     practice: input.practice,
     tableOptions,
     name: requireName(name),
+    currency,
     players: roster,
     inactivePlayers: [],
     settlementConfig: { weights, stake },
@@ -457,10 +460,17 @@ const actions = {
   "settle-game": (game, choice, at) => settle(game, at, choice),
 };
 
+function ledgerSettings(game, settings) {
+  const currency = game.currency ?? DEFAULT_CURRENCY;
+  const config = tableSettings({ currency, cardCounter: game.tableOptions?.cardCounter, ...settings });
+  assert(config.currency === currency, 409, "Start a separate ledger to change currency.");
+  return config;
+}
+
 function applyOnlineSettings(game, settings) {
-  const { bidSeconds, playSeconds, weights, stake, minimumBid, showBacks, botDelayMs } = tableSettings(settings);
+  const { bidSeconds, playSeconds, weights, stake, minimumBid, showBacks, cardCounter, botDelayMs } = ledgerSettings(game, settings);
   Object.assign(game, { mode: "online", rulesVersion: 2, minimumBid, pace: { bidSeconds, playSeconds },
-    settlementConfig: { weights, stake }, tableOptions: { showBacks, botDelayMs }, settings: { autoAwardEnabled: false } });
+    settlementConfig: { weights, stake }, tableOptions: { showBacks, cardCounter, botDelayMs }, settings: { autoAwardEnabled: false } });
 }
 
 export function applyCommand(game, action, payload, at, restoring = false) {
@@ -486,8 +496,8 @@ export function applyCommand(game, action, payload, at, restoring = false) {
     assert(game.mode === "online" && !Object.keys(game.roundEvents).length, 409, "The game has already started.");
     const roster = onlineRoster(game, payload.players, restoring);
     assert(roster.players.some(({ id }) => id === payload.dealerId), 400, "Choose a seated dealer.");
-    Object.assign(game, roster);
     if (payload.settings !== undefined) applyOnlineSettings(game, payload.settings);
+    Object.assign(game, roster);
     game.practice = Boolean(payload.practice || roster.players.some(player => player.bot));
     initDealerRotation(game, payload.dealerId);
     return game;
@@ -516,7 +526,7 @@ export function applyCommand(game, action, payload, at, restoring = false) {
   if (action === "group-next") {
     assert(game.settlementApplied || game.settlementSkipped || game.closedAt, 409, "Finish the current game first.");
     assert(["online", "manual"].includes(payload.mode), 400, "Choose a game mode.");
-    const config = tableSettings({ ...game.pace, ...game.tableOptions, ...payload.settings });
+    const config = ledgerSettings(game, { ...game.pace, ...game.tableOptions, ...payload.settings });
     const roster = onlineRoster(game, payload.players, restoring);
     assert(roster.players.some(({ id }) => id === payload.dealerId), 400, "Choose a seated dealer.");
     assert(payload.mode === "online" || (!payload.practice && !roster.players.some(player => player.bot)),
@@ -524,7 +534,7 @@ export function applyCommand(game, action, payload, at, restoring = false) {
     return newGame(game.seriesId, game.gameIndex + 1, { ...game, ...roster, rulesVersion: 2, practice: payload.practice,
       mode: payload.mode, minimumBid: config.minimumBid, settlementConfig: { weights: config.weights, stake: config.stake },
       pace: { bidSeconds: config.bidSeconds, playSeconds: config.playSeconds },
-      tableOptions: { showBacks: config.showBacks, botDelayMs: config.botDelayMs },
+      tableOptions: { showBacks: config.showBacks, cardCounter: config.cardCounter, botDelayMs: config.botDelayMs },
       settings: { autoAwardEnabled: false } }, payload.dealerId, at);
   }
   assert(!game.closedAt, 409, "This game is closed.");
@@ -559,6 +569,7 @@ export function publicGame(game) {
   const pending = highBid && { ...highBid, attempt: roundEvents[highBid.round].length };
   return {
     ...view,
+    currency: game.currency ?? DEFAULT_CURRENCY,
     highBid: pending,
     recordedRounds: Object.keys(roundEvents).map(Number),
     canSubstitute: canSubstitute(game),
@@ -591,8 +602,10 @@ export function getSummary(game) {
   const fromSettlement = (game.lastSettlementResult?.payouts ?? [])
     .map(({ fromPlayerId, toPlayerId, amount }) => [fromPlayerId, toPlayerId, Math.round(amount * 1_000_000)]);
   const pendingTie = pendingSettlementTie(game);
-  const tiePreviews = Object.fromEntries(pendingTie.map(({ id }) => [id, computeFinalSettlement(game, { winnerId: id })]));
-  if (pendingTie.length) tiePreviews.split = computeFinalSettlement(game, { splitTie: true });
+  const currency = game.currency ?? DEFAULT_CURRENCY;
+  const preview = (choice) => ({ currency, ...computeFinalSettlement(game, choice) });
+  const tiePreviews = Object.fromEntries(pendingTie.map(({ id }) => [id, preview({ winnerId: id })]));
+  if (pendingTie.length) tiePreviews.split = preview({ splitTie: true });
   const lastSide = game.mode === "online" ? game.sideGames?.at(-1) : null;
   const regularPayouts = { ...gameUnits, ...game.lastSettlementResult?.perPlayerDelta };
   for (const [from, to, units] of game.practice ? [] : [...highBids.flatMap(highBidTransfers), ...fromSettlement]) {
@@ -600,6 +613,7 @@ export function getSummary(game) {
     gameUnits[to] += units;
   }
   return {
+    currency,
     players: game.players,
     inactivePlayers: game.inactivePlayers,
     settings: game.settings,

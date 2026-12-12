@@ -66,15 +66,6 @@ td {
 .tie-actions label { display: grid; gap: 4px; }
 .tie-actions :is(select, button) { min-height: 44px; }
 
-.ledger-recovery {
-  margin-top: 12px;
-  max-width: 38rem;
-}
-
-.ledger-recovery input {
-  margin: 6px 0 8px;
-}
-
 @media (max-width: 760px) {
   .ledger-layout {
     grid-template-columns: minmax(0, 1fr);

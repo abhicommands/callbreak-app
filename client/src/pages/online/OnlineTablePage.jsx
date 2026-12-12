@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { ledgerPath, randomHex, request } from "../../api.js";
 import useExpandedTable from "./useExpandedTable.js";
 import { unlockAudio } from "./tableAudio.js";
+import CardCounter from "./CardCounter.jsx";
 import MatchTable from "./MatchTable.jsx";
 import Leaderboard from "./Leaderboard.jsx";
 import PlayerSettings from "./PlayerSettings.jsx";
@@ -14,11 +15,10 @@ import SeatOrder from "../../SeatOrder.jsx";
 import CopyLinkButton from "../../CopyLinkButton.jsx";
 import TieSettlement from "../game/components/TieSettlement.jsx";
 import { RulesSummary, SettingsFields } from "./TableSettings.jsx";
-import { hostKey, seatKey, tablePath, useTable } from "./useTable.js";
+import { seatKey, tablePath, useTable } from "./useTable.js";
 import "./online.css";
 
 const tableIdPattern = /^[a-f0-9]{32}$/;
-const codePattern = "[a-f0-9]{64}";
 
 export function OnlineHome() {
   const navigate = useNavigate();
@@ -37,14 +37,13 @@ export function OnlineHome() {
     const settings = readTableSettings(form);
     const input = JSON.stringify([name, player, settings]);
     if (createAttempt.current?.input !== input) {
-      createAttempt.current = { id: randomHex(16), token: randomHex(32), recovery: randomHex(32), input };
+      createAttempt.current = { id: randomHex(16), token: randomHex(32), input };
     }
-    const { id, token, recovery } = createAttempt.current;
+    const { id, token } = createAttempt.current;
     try {
       localStorage.setItem(seatKey(id), token);
-      localStorage.setItem(hostKey(id), recovery);
       await request(`${tablePath(id)}/setup`, {
-        token, key: crypto.randomUUID(), body: { name, player, recovery, settings },
+        token, key: crypto.randomUUID(), body: { name, player, settings },
       });
       navigate(`/play/${id}`);
     } catch (err) {
@@ -130,7 +129,7 @@ export function OnlineTablePage({ tableId }) {
 
 function Room({ tableId }) {
   const navigate = useNavigate();
-  const [token, setToken] = useState(() => {
+  const [token] = useState(() => {
     const key = seatKey(tableId);
     const existing = localStorage.getItem(key);
     if (existing) return existing;
@@ -141,16 +140,14 @@ function Room({ tableId }) {
   const { view, connected, error, sendMove, serverOffset } = useTable(tableId, token);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [notice, setNotice] = useState("");
   const [closedScores, setClosedScores] = useState(null);
   const preferences = usePlayerSettings(tableId, view?.seats?.[view.seat]?.name);
   const menu = useRef(null);
-  const recovery = localStorage.getItem(hostKey(tableId));
   const path = tablePath(tableId);
   const ready = connected && !busy;
   const between = ["lobby", "between", "finished", "side-result"].includes(view?.phase);
   const seated = view?.seat >= 0;
-  const inGame = view?.round > 0 && seated;
+  const inGame = view?.round > 0 && seated && !view.seats[view.seat]?.left;
   const [released, setReleased] = useState(0);
   const revealUntil = view?.revealUntil;
   const revealing = between && revealUntil > view?.now && released !== revealUntil;
@@ -162,9 +159,11 @@ function Room({ tableId }) {
     const timer = setTimeout(() => setReleased(revealUntil), Math.max(0, delay));
     return () => clearTimeout(timer);
   }, [serverOffset, revealUntil, revealing]);
+  useEffect(() => {
+    if (menu.current?.open) menu.current.close();
+  }, [live]);
   const hasBots = view?.seats?.some(p => p?.bot);
   const roomRef = useRef(null);
-  const inviteInput = useRef(null);
   const { active: fullscreen, toggle: toggleFullscreen } = useExpandedTable(inGame, roomRef);
   useEffect(() => {
     if (!live) return;
@@ -220,11 +219,17 @@ function Room({ tableId }) {
     }
   }
 
-  function post(endpoint, body, secret = token) {
-    return request(`${path}/${endpoint}`, { token: secret, key: crypto.randomUUID(), body });
+  function post(endpoint, body) {
+    return request(`${path}/${endpoint}`, { token, key: crypto.randomUUID(), body });
   }
 
   function command(action, fields = {}) {
+    if (action === "react") {
+      // A reaction must never block a play or clear a selected card.
+      return post("command", { revision: view.revision, action, ...fields }).catch(err => {
+        if (err.status !== 409) setActionError(err.message);
+      });
+    }
     if (action === "bid" || action === "play") {
       return submit(() => sendMove({ revision: view.revision, turnVersion: view.turnVersion, action, ...fields }));
     }
@@ -242,21 +247,6 @@ function Room({ tableId }) {
     submit(() => post("join", { name }));
   }
 
-  function reconnect(event, host) {
-    event.preventDefault();
-    const code = String(new FormData(event.currentTarget).get("code")).trim();
-    submit(async () => {
-      const replacement = host ? randomHex(32) : code;
-      if (host) {
-        await post("recover", { newToken: replacement }, code);
-        localStorage.setItem(hostKey(tableId), code);
-      }
-      localStorage.setItem(seatKey(tableId), replacement);
-      setToken(replacement);
-      if (!host) setNotice("If the seat code is no longer valid, ask the host to restore your seat.");
-    });
-  }
-
   const inviteUrl = new URL(`/ledger/${tableId}`, location.href).href;
 
   function backup() {
@@ -270,25 +260,11 @@ function Room({ tableId }) {
     });
   }
 
-  const recoveryPanel = view && (
-    <details className="online-panel">
-      <summary>Backup access</summary>
-      {seated && <label>Private seat code<input value={token} readOnly onFocus={(event) => event.target.select()} /></label>}
-      {view.owner && recovery && <label>Host recovery code<input value={recovery} readOnly
-        onFocus={(event) => event.target.select()} /></label>}
-      {seated && <p>Use your exact name on another device. Keep these optional backup codes private.</p>}
-      {!seated && <>
-        {view.phase !== "ended" && <CodeForm title="Use a seat code" busy={busy} onSubmit={(event) => reconnect(event, false)} />}
-        {!view.host && <CodeForm title="Recover host access" busy={busy} onSubmit={(event) => reconnect(event, true)} />}
-      </>}
-    </details>
-  );
-
   return (
     <main ref={roomRef} onPointerDownCapture={unlockAudio} onClickCapture={unlockAudio} onKeyDownCapture={unlockAudio} data-live={live || undefined} data-expanded={fullscreen || undefined} className={`online-page table-room${inGame ? " online-in-game" : ""}`}>
       <header className="online-header">
         {!inGame && <Link to="/play">Online Callbreak</Link>}
-        {live && <button className="table-icon menu-toggle" aria-label="Table controls"
+        {inGame && <button className="table-icon menu-toggle" aria-label="Table controls"
           onClick={() => menu.current.showModal()}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 6h4m5 0h9M3 12h10m5 0h3M3 18h4m5 0h9" />
@@ -298,7 +274,8 @@ function Room({ tableId }) {
           {view.requests.length > 0 && <b>{view.requests.length}</b>}
         </button>}
         {inGame && <h1>{view.name}</h1>}
-        {board && <Leaderboard view={view} board={board} />}
+        {live && board && <Leaderboard view={view} board={board} />}
+        {live && view.playedCards && <CardCounter played={view.playedCards} />}
         {live && !revealing && view.host && <button className="table-icon" disabled={!ready}
           aria-label={view.sleeping ? "Resume table" : view.pausedBy ? "Resume game" : "Pause game"}
           onClick={() => command(view.sleeping || view.pausedBy ? "resume" : "pause")}>
@@ -316,7 +293,6 @@ function Room({ tableId }) {
       {(!view && !error) && <p role="status">Connecting to the table…</p>}
       {!live && view && !connected && view.phase !== "ended" && <p role="status">Reconnecting to the table…</p>}
       {(error || actionError) && <p role="alert" className="online-error">{error || actionError}</p>}
-      {notice && <p role="status">{notice}</p>}
       {view?.phase === "ended" && <p>This table has ended. Completed deals remain in the ledger.</p>}
       {view?.phase === "ended" && view.host && (closedScores ?? view.scores)?.summary.pendingTie.length > 0 && (
         <TieSettlement players={(closedScores ?? view.scores).summary.pendingTie} previews={(closedScores ?? view.scores).summary.tiePreviews} ready={!busy}
@@ -330,7 +306,7 @@ function Room({ tableId }) {
                 <li key={seat} data-open={!player || undefined}>
                   <strong>{player?.name || "Open seat"}</strong>
                   <span>{player?.host ? "Host · " : ""}{seat === view.seat ? "You · " : ""}
-                    {player?.bot ? "Practice bot" : player ? (player.reserved === false ? "Awaiting player" : player.online ? "Online" : "Offline · reserved") : "Waiting"}
+                    {player?.bot ? "Practice bot" : player?.left ? "Away" : player ? (player.reserved === false ? "Awaiting player" : player.online ? "Online" : "Offline · reserved") : "Waiting"}
                   </span>
                 </li>
               ))}
@@ -342,14 +318,13 @@ function Room({ tableId }) {
           {view.phase === "lobby" && view.host && (
             <section className="online-panel lobby-start">
               <h2>{view.seats.filter((player) => player?.reserved).length} of 4 seats reserved</h2>
-              <label>Invite link<input ref={inviteInput} readOnly value={inviteUrl}
-                onFocus={(event) => event.target.select()} /></label>
+              <code className="share-code" aria-label="Table code">{tableId}</code>
               <div className="online-actions">
-                <CopyLinkButton url={inviteUrl} className="online-secondary"
-                  selectLink={() => { inviteInput.current?.focus(); inviteInput.current?.select(); }}>Copy invite link</CopyLinkButton>
+                <CopyLinkButton url={inviteUrl} className="online-secondary">Copy invite link</CopyLinkButton>
                 <button disabled={!ready || !view.seats.every((player) => player && player.reserved !== false)}
                   onClick={() => command("start")}>Start game</button>
               </div>
+              <p className="online-muted">Share only with friends. Anyone with this link can join by name.</p>
               <div className="lobby-tools">
                 <button type="button" className="online-secondary" disabled={!ready || (!hasBots &&
                   view.seats.every(player => player?.online))} onClick={() => command("bots")}>
@@ -364,18 +339,18 @@ function Room({ tableId }) {
                   event.preventDefault();
                   command("settings", { value: readTableSettings(new FormData(event.currentTarget)) });
                 }}>
-                  <SettingsFields key={JSON.stringify(view.settings)} settings={view.settings} />
+                  <SettingsFields key={JSON.stringify(view.settings)} settings={view.settings} currencyLocked={view.hasLedger} />
                   <button disabled={!ready}>Save settings</button>
                 </form>
               </details>
             </section>
           )}
-          {!seated && !view.canStartFresh && (
+          {!seated && (
             <section className="online-panel">
-              {view.pending ? <p>Waiting for the host to approve your seat request.</p> : (
+              {view.pending && !view.seats.includes(null) ? <p>Waiting for the host to approve your seat request.</p> : (
                 <form className="online-actions" onSubmit={join}>
                   {view.hasLedger && <p>Enter your exact registered name to reclaim your seat on this device.</p>}
-                  <label>Your name<input name="name" defaultValue={view.savedName ?? ""} required maxLength={80} autoComplete="nickname" /></label>
+                  <label>Your name<input name="name" autoCapitalize="none" spellCheck={false} defaultValue={view.savedName ?? ""} required maxLength={80} autoComplete="nickname" /></label>
                   <button disabled={!ready}>{view.hasLedger || view.phase === "lobby" && view.seats.includes(null) ? "Join table" : "Request a seat"}</button>
                 </form>
               )}
@@ -383,8 +358,8 @@ function Room({ tableId }) {
           )}
         </>
       )}
-      <TableMenu live={live} menu={menu} tableId={tableId}>
-        {seated && <PlayerSettings preferences={preferences} live={live} />}
+      <TableMenu live={inGame} menu={menu} tableId={tableId}>
+        {seated && <PlayerSettings preferences={preferences} live={inGame} />}
         {view?.canTakeHost && <button disabled={!ready} onClick={() => command("take-host")}>Take over hosting</button>}
         {!live && view?.sleeping && view.host && <button disabled={!ready} onClick={() => command("resume")}>Resume table</button>}
         {view?.canStartFresh && <form className="online-panel" onSubmit={event => {
@@ -394,7 +369,7 @@ function Room({ tableId }) {
             command("fresh", { value: name });
           }
         }}>
-          {!seated && <label>Your name for the new game<input name="name" defaultValue={view.savedName ?? ""} required maxLength={80} /></label>}
+          {!seated && <label>Your name for the new game<input name="name" autoCapitalize="none" spellCheck={false} defaultValue={view.savedName ?? ""} required maxLength={80} /></label>}
           <button disabled={!ready}>Host a new game on this link</button>
         </form>}
         {view?.requests?.length > 0 && (
@@ -410,7 +385,7 @@ function Room({ tableId }) {
         {seated && view.seats[view.seat]?.left && <button disabled={!ready} onClick={() => command("return")}>Return to game</button>}
         {(seated || view?.host) ? (
           <details className="online-panel table-controls" open={view.phase === "ended" || undefined}>
-            <summary>{live ? "Manage game" : "Table controls"}</summary>
+            <summary>{inGame ? "Manage game" : "Table controls"}</summary>
             {view.host && ["lobby", "finished"].includes(view.phase) && <label>First dealer
               <select value={view.nextDealerId ?? ""} disabled={!ready}
                 onChange={event => command("dealer", { value: event.target.value })}>
@@ -423,7 +398,11 @@ function Room({ tableId }) {
               <SeatOrder players={view.nextOrder ? view.nextOrder.map(id => view.seats.find(p => p.id === id)) : view.seats}
                 disabled={!ready} onChange={players => command("order", { value: players.map(p => p.id) })} />
             </details>}
-            {inGame && <RulesSummary settings={view.settings} />}
+            {inGame && <>
+              <RulesSummary settings={view.settings} />
+              <code className="share-code" aria-label="Table code">{tableId}</code>
+              <CopyLinkButton url={inviteUrl} className="online-secondary">Copy invite link</CopyLinkButton>
+            </>}
             <div className="online-actions">
               {view.host && between && view.seats.map((player, seat) => player && !player.host && (
                 <button className="online-secondary" disabled={!ready} key={seat} onClick={() => {
@@ -437,21 +416,10 @@ function Room({ tableId }) {
               {seated && !view.seats[view.seat]?.left && <button className="online-secondary" disabled={!ready}
                 onClick={() => { if (window.confirm("Give up this seat?")) command("leave"); }}>{between ? "Give up seat" : "Leave game"}</button>}
             </div>
-            {recoveryPanel}
           </details>
-        ) : recoveryPanel}
+        ) : null}
       </TableMenu>
     </main>
-  );
-}
-
-function CodeForm({ title, busy, onSubmit }) {
-  return (
-    <form className="online-actions" onSubmit={onSubmit}>
-      <label>{title}<input name="code" pattern={codePattern} required autoCapitalize="none"
-        autoComplete="off" spellCheck={false} /></label>
-      <button className="online-secondary" disabled={busy}>{title}</button>
-    </form>
   );
 }
 

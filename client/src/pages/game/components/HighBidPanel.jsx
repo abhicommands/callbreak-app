@@ -1,10 +1,11 @@
 import React, { useMemo } from "react";
-import { Card, inputStyle, btnStyle, lightBtnStyle } from "./ui.js";
+import { Card, inputStyle, btnStyle, lightBtnStyle, money } from "./ui.js";
 
 export default function HighBidPanel({
   round,
   displayNumber,
   pool,
+  currency,
   bidderIds = [],
   players = [],
   isAdmin,
@@ -56,8 +57,8 @@ export default function HighBidPanel({
           ))}
         </select>
 
-        {pool != null ? <strong>Side payout · {pool} total</strong> : <>
-        <label htmlFor={"stake-" + round} style={{ marginLeft: 8 }}>Stake / loser</label>
+        {pool != null ? <strong>Side payout · {money(pool, currency)} total</strong> : <>
+        <label htmlFor={"stake-" + round} style={{ marginLeft: 8 }}>Amount per opponent ({currency ?? "USD"})</label>
         <input id={"stake-" + round}
           inputMode="decimal"
           value={stakeText}
@@ -102,7 +103,7 @@ export default function HighBidPanel({
           </button>
         </div>
         <div style={{ marginTop: 6, color: "var(--warning)", fontSize: 12 }}>
-          {pool == null ? `Each opponent pays or receives the stake. The bidder settles with ${opponentCount} opponents.` :
+          {pool == null ? `The bidder settles this amount with each of the ${opponentCount} opponents.` :
             "The three opponents split the payout equally."}
         </div>
         {error && (

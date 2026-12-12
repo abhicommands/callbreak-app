@@ -1,6 +1,5 @@
 export const ledgerPath = (id) => `/api/ledger/${id}`;
 export const editorStorageKey = (id) => `callbreak:editor:${id}`;
-export const recoveryStorageKey = (id) => `callbreak:recovery:${id}`;
 
 export function randomHex(length) {
   return Array.from(crypto.getRandomValues(new Uint8Array(length)),
@@ -35,16 +34,14 @@ export async function request(path, { token, body, key, signal } = {}) {
 export function setupLedger(payload, action) {
   const seriesId = randomHex(16);
   const editorKey = randomHex(32);
-  const recoveryKey = randomHex(32);
   const key = crypto.randomUUID();
   return {
     seriesId,
     editorKey,
-    recoveryKey,
     submit: () => request(`${ledgerPath(seriesId)}/setup`, {
       token: editorKey,
       key,
-      body: { expectedRevision: 0, action, payload, recoveryKey },
+      body: { expectedRevision: 0, action, payload },
     }),
   };
 }

@@ -1,5 +1,5 @@
 import React from "react";
-import { Card, formatBalance, tableStyle, thStyle, tdStyle } from "./ui.js";
+import { Card, money, tableStyle, thStyle, tdStyle } from "./ui.js";
 
 export default function SettlementCard({ summary }) {
   const settlement = summary?.settlement;
@@ -40,11 +40,7 @@ export default function SettlementCard({ summary }) {
               <td style={{ ...tdStyle, textAlign: "left" }}>{row.name}</td>
               <td style={tdStyle}>{row.points.toFixed(1)}</td>
               <td style={tdStyle}>
-                <b>
-                  {row.delta >= 0
-                    ? `+${formatBalance(row.delta)}`
-                    : formatBalance(row.delta)}
-                </b>
+                <b>{money(row.delta, summary.currency, true)}</b>
               </td>
             </tr>
           ))}

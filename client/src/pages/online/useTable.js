@@ -3,7 +3,6 @@ import { request } from "../../api.js";
 
 export const tablePath = (id) => `/api/table/${id}`;
 export const seatKey = (id) => `callbreak:table:seat:${id}`;
-export const hostKey = (id) => `callbreak:table:recovery:${id}`;
 
 export function useTable(tableId, token) {
   const [connection, setConnection] = useState(null);

@@ -1,5 +1,5 @@
 import React from "react";
-import { Card, formatBalance, tableStyle, thStyle, tdStyle } from "./ui.js";
+import { Card, money, tableStyle, thStyle, tdStyle } from "./ui.js";
 
 export default function PayoutLeaderboard({ summary, children }) {
   const payouts = summary?.payouts || {};
@@ -36,7 +36,9 @@ export default function PayoutLeaderboard({ summary, children }) {
               <td style={tdStyle}>{index + 1}</td>
               <td style={{ ...tdStyle, textAlign: "left" }}>{row.name}</td>
               <td style={tdStyle}>
-                <b className={row.amount > 0 ? "balance-credit" : row.amount < 0 ? "balance-debit" : undefined}>{formatBalance(row.amount)}</b>
+                <b className={row.amount > 0 ? "balance-credit" : row.amount < 0 ? "balance-debit" : undefined}>
+                  {money(row.amount, summary.currency)}
+                </b>
               </td>
             </tr>
           ))}

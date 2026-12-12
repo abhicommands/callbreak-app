@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 
-export default function CopyLinkButton({ url, children, selectLink, ...props }) {
+export default function CopyLinkButton({ url, children, ...props }) {
   const [feedback, setFeedback] = useState("");
   const reset = useRef(null);
   useEffect(() => () => clearTimeout(reset.current), []);
@@ -14,7 +14,6 @@ export default function CopyLinkButton({ url, children, selectLink, ...props }) 
     } catch {
       clearTimeout(reset.current);
       setFeedback("Copy manually");
-      selectLink?.();
     }
   }
 
@@ -25,7 +24,7 @@ export default function CopyLinkButton({ url, children, selectLink, ...props }) 
         {feedback && <span>{feedback}</span>}
       </span>
     </button>
-    {feedback === "Copy manually" && !selectLink &&
+    {feedback === "Copy manually" &&
       <input aria-label="Link to copy" readOnly value={url} onFocus={(event) => event.target.select()} />}
   </>;
 }

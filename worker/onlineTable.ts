@@ -4,7 +4,7 @@ import { highBidResult, highBidSeatIndices, highestBidder } from "../server/src/
 import { DEFAULT_BOT_DELAY, DEFAULT_MINIMUM_BID, REACTIONS, tableSettings } from "../server/src/services/tableSettings.js";
 import { botBid, botCard } from "../server/src/services/tableBots.js";
 import { HttpError, assert } from "../server/src/utils/errors.js";
-import { asObject, bearer, credential, digest, json, matches, readJson, type Payload } from "./protocol";
+import { asObject, backupVerifier, bearer, credential, digest, json, matches, readJson, type Payload } from "./protocol";
 
 export const TABLE_ROUTE = /^\/api\/table\/([a-f0-9]{32})(?:\/(setup|join|command|recover|socket|export))?$/;
 export const TABLE_KEY = "onlineTable";
@@ -15,6 +15,7 @@ const PRESENCE_MS = 45_000;
 const HOST_GRACE_MS = 60_000;
 const DELIVERY_GRACE_MS = 250;
 const ROUNDS = 5;
+const NEXT_DEAL_MS = 12_000;
 
 type Identity = { id: string; name: string; bot?: true };
 type Player = Identity & { token: string; left?: boolean };
@@ -53,7 +54,8 @@ type Active = Common & {
   nextOrder?: string[];
   nextDealerId?: string;
   replacedByBots?: Record<string, Player>;
-  reactions?: Record<string, { value: string; at: number }>;
+  nextDealAt?: number;
+  reactions?: Record<string, { value: string; at: number; targetId?: string }>;
   notices?: Record<string, { action: "bid" | "play"; value: number | string; at: number }>;
 
   turnVersion?: number;
@@ -83,7 +85,7 @@ const botTurn = (room: Room) => room.phase !== "ended" && room.deal && room.seat
 const grace = (room: Room) => botTurn(room) ? 0 : DELIVERY_GRACE_MS;
 const seatsReserved = (room: Active) => room.seats.every((player) => player?.token && !player.left);
 const rulesFor = (input: unknown) => tableSettings(input === undefined ? undefined :
-  asObject(input, ["bidSeconds", "playSeconds", "weights", "stake", "minimumBid", "showBacks", "botDelayMs"]));
+  asObject(input, ["bidSeconds", "playSeconds", "weights", "stake", "currency", "minimumBid", "showBacks", "cardCounter", "botDelayMs"]));
 const turnClock = (room?: Room) => room && room.phase !== "ended" && midDeal(room) ? room.deal?.clock : null;
 const turnVersion = (room: Active) => room.turnVersion ?? room.revision;
 const captain = (room: Room) => room.captain ?? room.host;
@@ -92,7 +94,8 @@ const turnBlocked = (room: Active) => Boolean(room.pausedBy || room.sleeping || 
 const alarmDeadline = (room: Room) => {
   const deadline = turnClock(room)?.deadline;
   const sleepAt = room.phase !== "ended" && room.emptySince && !room.sleeping ? room.emptySince + HOST_GRACE_MS : Infinity;
-  const next = Math.min(deadline == null ? Infinity : deadline + grace(room), sleepAt);
+  const dealAt = room.phase === "ended" ? undefined : room.nextDealAt;
+  const next = Math.min(deadline == null ? Infinity : deadline + grace(room), sleepAt, dealAt ?? Infinity);
   return Number.isFinite(next) ? next : null;
 };
 const revealUntil = (deal: Deal | null) => deal?.lastTrick?.automatic ?
@@ -184,6 +187,14 @@ export class OnlineTable {
   claimPlayer(playerId: string, token: string, at: number) {
     const room = this.requireRoom();
     const owner = this.assignToken(room, playerId, token, at);
+    if (room.phase !== "ended" && betweenDeals(room) && !occupied(room).some(player => player.id === playerId)) {
+      const free = room.seats.indexOf(null);
+      const member = this.knownPlayer(token);
+      if (free !== -1 && member) {
+        room.seats[free] = this.joinedPlayer(room, token, member.name, at);
+        this.trackPresence(room, at, this.liveTokens(), token);
+      }
+    }
     room.revision++;
     this.ctx.storage.kv.put(TABLE_KEY, room);
     return owner;
@@ -318,6 +329,10 @@ export class OnlineTable {
       autoNotice: seat >= 0 ? room.notices?.[room.seats[seat]!.id] : undefined,
       turnVersion: turnVersion(room), round: room.round, dealer: deal?.side?.bidder ?? room.dealer,
       prepared: Boolean(room.prepared), regularDealer: room.dealer, revealUntil: until,
+      nextDealAt: room.nextDealAt,
+      // Only face-up plays enter the counter, never a hand or the future automatic reveal.
+      playedCards: room.settings?.cardCounter && seat >= 0 && !room.seats[seat]?.left && deal && midDeal(room) ?
+        [...(deal.tricks ?? []).flatMap(trick => trick.plays), ...deal.trick].map(play => play.card) : undefined,
       // Keep final trick counts even if a seat is vacated on the results screen.
       side: deal?.side && { ...deal.side, wins: deal.wins },
       gameIndex: room.gameIndex ?? Number(room.hasLedger),
@@ -447,6 +462,17 @@ export class OnlineTable {
   }
 
   private alignClock(room: Active, at: number) {
+    const ready = (room.phase === "between" || room.phase === "side-result") &&
+      seatsReserved(room) && !room.sleeping && !room.emptySince && !room.pausedBy;
+    if (ready) {
+      if (room.nextDealAt !== undefined) return false;
+      room.nextDealAt = Math.max(at, revealUntil(room.deal)) + NEXT_DEAL_MS;
+      return true;
+    }
+    if (room.nextDealAt !== undefined) {
+      delete room.nextDealAt;
+      return true;
+    }
     const clock = turnClock(room);
     if (!clock) return false;
     const running = !turnBlocked(room);
@@ -510,7 +536,10 @@ export class OnlineTable {
       let changed = this.trackPresence(room, at, this.liveTokens());
       let ledgerChanged = false;
       const deadline = turnClock(room)?.deadline;
-      if (room.seriesId && room.deal && deadline != null && deadline + grace(room) <= at) {
+      if (room.nextDealAt !== undefined && room.nextDealAt <= at) {
+        this.nextDeal(room, at);
+        changed = true;
+      } else if (room.seriesId && room.deal && deadline != null && deadline + grace(room) <= at) {
         const { deal } = room;
         const seat = deal.turn;
         const bot = room.seats[seat]!.bot;
@@ -539,7 +568,26 @@ export class OnlineTable {
     if (result.ledgerChanged) this.ledger.publish();
   }
 
+  // Manual and timed advances use the same rotation. A side call replays
+  // the interrupted regular deal with its original dealer.
+  private nextDeal(room: Active, at: number) {
+    if (room.phase === "between") {
+      room.round++;
+      room.dealer = nextSeat(room.dealer);
+    }
+    if (room.nextOrder) {
+      const dealer = room.seats[room.dealer]!.id;
+      room.seats = room.nextOrder.map(id => occupied(room).find(p => p.id === id)!);
+      room.dealer = room.seats.findIndex(p => p!.id === dealer);
+      delete room.nextOrder;
+    }
+    delete room.nextDealAt;
+    this.startDeal(room);
+    this.resetClock(room, at);
+  }
+
   private startDeal(room: Active) {
+    delete room.reactions;
     const first = nextSeat(room.dealer);
     room.phase = "bidding";
     room.deal = { hands: dealHands(), bids: [null, null, null, null], wins: [0, 0, 0, 0],
@@ -701,7 +749,12 @@ export class OnlineTable {
         400, "Choose a reaction during the deal.");
       const last = room.reactions?.[player.id];
       assert(!last || at - last.at >= 2500, 429, "Please wait before reacting again.");
-      (room.reactions ??= {})[player.id] = { value: value as string, at };
+      const recipient = typeof target === "string" ? occupied(room).find(p => p.id === target) :
+        typeof target === "number" && Number.isInteger(target) ? room.seats[target] : null;
+      assert(target === undefined || (recipient && recipient.id !== player.id && !recipient.left),
+        400, "Choose another seated player.");
+      const targetId = recipient?.id;
+      (room.reactions ??= {})[player.id] = { value: value as string, at, targetId };
       return { room, refresh: false };
     }
     if (action === "bid" || action === "play") {
@@ -724,7 +777,9 @@ export class OnlineTable {
       return { room };
     }
     if (action === "leave") {
-      if (midDeal(room)) room.seats[seat]!.left = true;
+      // Before the first ledger exists the lobby is the only record of
+      // the owner's identity. Keep it available for exact-name returns.
+      if (midDeal(room) || (!room.hasLedger && token === room.host)) room.seats[seat]!.left = true;
       else {
         assert(betweenDeals(room), 409, "Finish the current deal first.");
         room.seats[seat] = null;
@@ -786,7 +841,14 @@ export class OnlineTable {
     }
     if (action === "settings") {
       assert(room.phase === "lobby", 409, "Set the rules in the lobby.");
-      room.settings = rulesFor(value);
+      const settings = rulesFor(value);
+      if (room.hasLedger) {
+        const currency = room.settings?.currency ?? "USD";
+        assert(!value || !Object.hasOwn(value, "currency") || settings.currency === currency,
+          409, "Keep the ledger currency.");
+        settings.currency = currency;
+      }
+      room.settings = settings;
       return { room };
     }
     if (action === "start" || action === "next" || action === "rematch") {
@@ -795,57 +857,50 @@ export class OnlineTable {
       assert(room.phase === available[action] || resumeRegular, 409, "You cannot start a deal right now.");
       assert(revealUntil(room.deal) <= at, 409, "The final trick is still being shown.");
       assert(seatsReserved(room), 409, "Reserve all four seats first.");
-      if (action !== "next") {
-        const players = room.nextOrder ? room.nextOrder.map(id => occupied(room).find(p => p.id === id)!) :
-          room.prepared || action === "rematch" ? occupied(room) : shuffled(occupied(room)) as Player[];
-        const practice = players.some(player => player.bot);
-        const dealerId = room.nextDealerId ?? this.ledger.roster().nextDealerId;
-        const dealer = players.findIndex(player => player.id === dealerId);
-        delete room.nextOrder;
-        delete room.nextDealerId;
-        delete room.replacedByBots;
-        room.seats = players;
-        room.dealer = dealer < 0 ? randomIndex(4) : dealer;
-        room.round = 1;
-        if (!room.prepared) room.gameIndex = (room.gameIndex ?? Number(room.hasLedger)) + 1;
-        if (room.prepared) {
-          this.ledger.write(id, "seat-online-game", {
-            players: players.map(identity), dealerId: players[room.dealer].id, practice, settings: room.settings,
-          }, at);
-          delete room.prepared;
-        } else if (action === "start" && room.hasLedger) {
-          this.ledger.write(id, "group-next", { mode: "online", settings: room.settings, practice,
-            players: players.map(identity), dealerId: players[room.dealer].id }, at);
-        } else if (action === "start") {
-          players.forEach((player, index) => { player.id = String(index + 1); });
-          room.nextPlayer = 5;
-          const settings = room.settings ?? tableSettings();
-          this.ledger.write(id, "create", { name: room.name, players: players.map(({ name }) => name),
-            ...(practice && { practice, botIds: players.filter(player => player.bot).map(p => p.id) }),
-            rulesVersion: 2, pace: { bidSeconds: settings.bidSeconds, playSeconds: settings.playSeconds,
-              botDelayMs: settings.botDelayMs, showBacks: settings.showBacks },
-            weights: settings.weights, stake: settings.stake, minimumBid: settings.minimumBid,
-            startDealerIndex: room.dealer, autoAwardEnabled: false, mode: "online" }, at);
-          room.hasLedger = true;
-        } else {
-          this.ledger.write(id, "next-online-game", {
-            players: players.map(identity), practice,
-            startDealerIndex: room.dealer,
-          }, at);
-        }
-      } else if (!resumeRegular) {
-        room.round++;
-        room.dealer = nextSeat(room.dealer);
+      if (action === "next") {
+        this.nextDeal(room, at);
+        return { room };
       }
-      if (action === "next" && room.nextOrder) {
-        const dealer = room.seats[room.dealer]!.id;
-        room.seats = room.nextOrder.map(id => occupied(room).find(p => p.id === id)!);
-        room.dealer = room.seats.findIndex(p => p!.id === dealer);
-        delete room.nextOrder;
+      const players = room.nextOrder ? room.nextOrder.map(id => occupied(room).find(p => p.id === id)!) :
+        room.prepared || action === "rematch" ? occupied(room) : shuffled(occupied(room)) as Player[];
+      const practice = players.some(player => player.bot);
+      const dealerId = room.nextDealerId ?? this.ledger.roster().nextDealerId;
+      const dealer = players.findIndex(player => player.id === dealerId);
+      delete room.nextOrder;
+      delete room.nextDealerId;
+      delete room.replacedByBots;
+      room.seats = players;
+      room.dealer = dealer < 0 ? randomIndex(4) : dealer;
+      room.round = 1;
+      if (!room.prepared) room.gameIndex = (room.gameIndex ?? Number(room.hasLedger)) + 1;
+      if (room.prepared) {
+        this.ledger.write(id, "seat-online-game", {
+          players: players.map(identity), dealerId: players[room.dealer].id, practice, settings: room.settings,
+        }, at);
+        delete room.prepared;
+      } else if (action === "start" && room.hasLedger) {
+        this.ledger.write(id, "group-next", { mode: "online", settings: room.settings, practice,
+          players: players.map(identity), dealerId: players[room.dealer].id }, at);
+      } else if (action === "start") {
+        players.forEach((player, index) => { player.id = String(index + 1); });
+        room.nextPlayer = 5;
+        const settings = room.settings ?? tableSettings();
+        this.ledger.write(id, "create", { name: room.name, players: players.map(({ name }) => name),
+          ...(practice && { practice, botIds: players.filter(player => player.bot).map(p => p.id) }),
+          rulesVersion: 2, pace: { bidSeconds: settings.bidSeconds, playSeconds: settings.playSeconds,
+            botDelayMs: settings.botDelayMs, showBacks: settings.showBacks, cardCounter: settings.cardCounter },
+          weights: settings.weights, stake: settings.stake, currency: settings.currency, minimumBid: settings.minimumBid,
+          startDealerIndex: room.dealer, autoAwardEnabled: false, mode: "online" }, at);
+        room.hasLedger = true;
+      } else {
+        this.ledger.write(id, "next-online-game", {
+          players: players.map(identity), practice,
+          startDealerIndex: room.dealer,
+        }, at);
       }
       this.startDeal(room);
       this.resetClock(room, at);
-      return { room, ledgerChanged: action !== "next" };
+      return { room, ledgerChanged: true };
     }
     if (action === "reject") {
       const index = room.pending.findIndex((entry) => entry.id === requestId);
@@ -925,7 +980,7 @@ export class OnlineTable {
     const fields = asObject(data, route === "setup" ? ["name", "player", "recovery", "settings"] :
       route === "join" ? ["name"] : route === "recover" ? ["newToken"] :
         ["revision", "turnVersion", "action", "value", "requestId", "target", "replace"]);
-    const replacement = route === "setup" ? await digest(credential(fields.recovery)) :
+    const replacement = route === "setup" ? await backupVerifier(fields.recovery) :
       route === "recover" ? await digest(credential(fields.newToken)) : "";
     if (replacement) assert(token !== replacement, 400, "Use separate table and recovery codes.");
     const key = request.headers.get("idempotency-key");
@@ -1001,10 +1056,12 @@ export class OnlineTable {
               409, "Choose a unique human player name.");
               this.limitClaims(at);
               this.assignToken(room, matching[0].id, token, at);
+            } else if (free !== -1 && (room.phase === "lobby" || (room.hasLedger && betweenDeals(room) &&
+              this.ledger.roster().players.some(player => player.name === name && !player.bot)))) {
+              room.seats[free] = this.joinedPlayer(room, token, name, at);
+              room.pending = room.pending.filter(entry => entry.token !== token);
             } else if (room.pending.some(entry => entry.token === token)) {
               return { status: 200 };
-            } else if (room.phase === "lobby" && free !== -1) {
-              room.seats[free] = this.joinedPlayer(room, token, name, at);
             } else {
               assert(room.pending.length < 8, 409, "The host has too many pending requests.");
               room.pending.push({ id: crypto.randomUUID(), name, token, until: at + PENDING_MS });
@@ -1015,8 +1072,11 @@ export class OnlineTable {
             const move = fields.action === "bid" || fields.action === "play";
             if ((room.lastCommand?.token === token && room.lastCommand.key === key) ||
               (move && room.recentMoves?.some((entry) => entry.token === token && entry.key === key))) return { status: 200 };
-            assert(move && fields.turnVersion !== undefined
-              ? fields.turnVersion === turnVersion(room) : fields.revision === room.revision,
+            // A directed emote names its recipient by stable ID. Intervening
+            // plays cannot retarget it, and the recipient is rechecked below.
+            const directed = fields.action === "react" && typeof fields.target === "string";
+            assert(directed || (move && fields.turnVersion !== undefined
+              ? fields.turnVersion === turnVersion(room) : fields.revision === room.revision),
             409, move ? "That turn has already moved on." : "The table updated. Review it and try again.");
             const change = this.command(room, token, id, fields, at, this.liveTokens(), arrival);
             updated = change.room;

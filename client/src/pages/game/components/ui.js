@@ -1,4 +1,5 @@
 import React from "react";
+import { CURRENCIES, DEFAULT_CURRENCY } from "../../../../../server/src/services/tableSettings.js";
 
 export const wrapStyle = { maxWidth: 1100, margin: "24px auto", padding: "0 12px" };
 
@@ -91,3 +92,8 @@ const balanceFormat = new Intl.NumberFormat(undefined, {
 });
 
 export const formatBalance = (amount) => balanceFormat.format(amount);
+
+export function money(amount, currency = DEFAULT_CURRENCY, signed = false) {
+  const sign = amount < 0 ? "-" : signed && amount > 0 ? "+" : "";
+  return sign + CURRENCIES[currency] + formatBalance(Math.abs(amount));
+}

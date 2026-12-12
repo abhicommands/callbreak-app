@@ -7,7 +7,7 @@ import GameHeader from "./components/GameHeader.jsx";
 import ErrorBanner from "./components/ErrorBanner.jsx";
 import RoundEditor from "./components/RoundEditor.jsx";
 import PayoutLeaderboard from "./components/PayoutLeaderboard.jsx";
-import TotalPointsCard from "./components/TotalPointsCard.jsx";
+import Scorecard from "./components/Scorecard.jsx";
 import SettlementCard from "./components/SettlementCard.jsx";
 import GameHistory from "./components/GameHistory.jsx";
 import SeatingControls from "./components/SeatingControls.jsx";
@@ -36,8 +36,9 @@ export default function GamePage({ seriesId }) {
   const navigate = useNavigate();
   const path = ledgerPath(seriesId);
   const { snapshot, error, connected, acceptSnapshot } = useGameSubscription(seriesId);
-  const { game, summary, revision, expiresAt } = snapshot || {};
+  const { game, summary, revision } = snapshot || {};
   const [editorKey, setEditorKey] = useState("");
+  const [member, setMember] = useState(false);
   const [hostId, setHostId] = useState(null);
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState("");
@@ -68,8 +69,12 @@ export default function GamePage({ seriesId }) {
 
   useEffect(() => {
     const token = localStorage.getItem(editorStorageKey(seriesId)) || localStorage.getItem(seatKey(seriesId));
-    if (token) request(path + "/visit", { token, body: {} }).catch(() => {});
-  }, [path, seriesId]);
+    let active = true;
+    if (token) request(path + "/visit", { token, body: {} })
+      .then(() => { if (active) setMember(true); })
+      .catch(() => { if (active) setMember(false); });
+    return () => { active = false; };
+  }, [path, seriesId, connected]);
 
   useEffect(() => {
     if (game || !error?.includes("Ledger not found")) return;
@@ -83,6 +88,7 @@ export default function GamePage({ seriesId }) {
   function storeEditor(token, playerId) {
     setEditorKey(token);
     setHostId(playerId);
+    setMember(Boolean(token));
     if (token) localStorage.setItem(editorStorageKey(seriesId), token);
     else {
       localStorage.removeItem(editorStorageKey(seriesId));
@@ -156,6 +162,7 @@ export default function GamePage({ seriesId }) {
 
   const online = game.mode === "online";
   const editable = !online && Boolean(editorKey) && !settled && !game.closedAt;
+  const showEntry = editable && !game.settlementSkipped;
   const rounds = Array.from({ length: game.rounds }, (_, index) => index + 1);
   const allResolved = !game.highBid && rounds.every((round) =>
     ["AUTO_AWARDED", "PLAYED"].includes(game.roundData[round]?.status));
@@ -180,7 +187,7 @@ export default function GamePage({ seriesId }) {
   return (
     <PageWrap>
       <GameHeader game={game} connected={connected} />
-      {!editorKey && <PlayerClaim game={game} onEditor={storeEditor} />}
+      {!editorKey && !member && <PlayerClaim game={game} onEditor={storeEditor} />}
       <PlayActions key={gameId} snapshot={snapshot} editorKey={editorKey} hostId={hostId}
         busy={saving} command={command} openRound={openRound} onPlay={showGame}
         onBalances={() => setSection("Balances")} />
@@ -194,7 +201,7 @@ export default function GamePage({ seriesId }) {
       <ErrorBanner message={error || actionError} />
       {section === "History" && <GameHistory game={game} revision={revision} />}
       <div hidden={section !== "Game"}>
-        {!online && <nav className="deal-strip" aria-label="Five-deal scorecard">
+        {showEntry && <nav className="deal-strip" aria-label="Five-deal scorecard">
           {rounds.map((round) => {
             const status = game.roundData[round]?.status;
             const label = ["PLAYED", "AUTO_AWARDED"].includes(status) ? "Scored" :
@@ -206,13 +213,14 @@ export default function GamePage({ seriesId }) {
             </button>;
           })}
         </nav>}
-        <div className={online ? "ledger-single" : "ledger-layout"}>
+        <div className={showEntry ? "ledger-layout" : "ledger-single"}>
           {online ? <OnlineLedger game={game} summary={summary}>
             {summary.pendingTie?.length > 0 && <TieSettlement players={summary.pendingTie} previews={summary.tiePreviews}
               ready={!saving} onSettle={editorKey && !snapshot.onlineTable ? (choice) => save("settle-game", choice) : null} />}
             {summary.pendingTie?.length > 0 && snapshot.onlineTable && <p>Resolve the tie at the online table.</p>}
           </OnlineLedger> : <main>
-            {rounds.map((round) => {
+            {!showEntry && <Scorecard game={game} summary={summary} />}
+            {showEntry && rounds.map((round) => {
               const sideGameAttempt = game.highBid?.round === round ? game.highBid.attempt : 0;
               return (
                 <div hidden={round !== activeRound} id={`deal-${round}`} key={`${gameId}:${round}:${sideGameAttempt}`}><RoundEditor round={round} info={game.roundInfo[round]}
@@ -225,22 +233,20 @@ export default function GamePage({ seriesId }) {
               onResolveGame={(choice) => save("settle-game", choice)} onNextGame={() => save("next-game")} /></div>
           </main>}
 
-          {!online && <aside className="ledger-sidebar">
-            <TotalPointsCard players={summary.players} totalsPoints={summary.totalsPoints}
-              projectedPoints={summary.projectedPoints} />
-            <SettlementCard summary={summary} />
+          {showEntry && <aside className="ledger-sidebar" id="standings">
+            <Scorecard game={game} summary={summary} />
           </aside>}
         </div>
       </div>
       <section hidden={section !== "Balances"} className="ledger-single" id="balances">
+        <SettlementCard summary={summary} />
         <PayoutLeaderboard summary={summary}>
           <LedgerControls key={gameId} snapshot={snapshot} editorKey={editorKey} busy={saving} command={command} />
         </PayoutLeaderboard>
       </section>
       <div hidden={section !== "More"} className={online ? "ledger-single" : "ledger-layout ledger-settings"}>
         <section id="ledger-access" aria-label="Sharing and backup">
-          <LedgerAccess online={snapshot.onlineTable} seriesId={seriesId} revision={revision} editorKey={editorKey}
-            expiresAt={expiresAt} onEditor={storeEditor} onSnapshot={acceptSnapshot} />
+          <LedgerAccess seriesId={seriesId} editorKey={editorKey} />
         </section>
         {!online && <div id="settings">
           <GameSettingsPanel autoAwardEnabled={game.settings.autoAwardEnabled}

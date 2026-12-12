@@ -44,7 +44,7 @@ test("three bots finish a practice game without changing the group's outstanding
     const financial = await book("finish-group-game", {});
     const balances = { 1: -30, 2: 10, 3: 10, 4: 10 };
     assert.deepEqual(financial.summary.payouts, balances);
-    const settings = { bidSeconds: 0, playSeconds: 0, botDelayMs: 100, showBacks: false };
+    const settings = { bidSeconds: 0, playSeconds: 0, botDelayMs: 100, showBacks: false, cardCounter: true };
     await book("group-next", { mode: "online", players: manual.game.players, hostId: "1", dealerId: "4", settings });
 
     async function connect(token) {
@@ -71,6 +71,9 @@ test("three bots finish a practice game without changing the group's outstanding
       return { body, key };
     }
     await request(table + "/command", hex(32), { action: "bots", revision: host.view.revision }, 403);
+    await request(table + "/command", editor, { action: "settings", value: { currency: "EUR" },
+      revision: host.view.revision }, 409);
+    assert.equal(host.view.settings.currency, "USD");
     await act("bots");
     assert.equal(host.view.seats.filter(p => p.bot).length, 3);
     await act("bots");
@@ -91,7 +94,15 @@ test("three bots finish a practice game without changing the group's outstanding
     assert.deepEqual(old.view.hand, []);
     assert.deepEqual(host.view.hand, hand);
     await request(table + "/command", editor, { action: "pause", revision: host.view.revision }, 403);
-    await act("react", "👏");
+    assert.deepEqual(host.view.playedCards, []);
+    assert.equal(old.view.playedCards, undefined);
+    await request(table + "/command", phone, { action: "react", value: "💋", target: host.view.seat,
+      revision: host.view.revision }, 400);
+    const target = (host.view.seat + 1) % 4;
+    await request(table + "/command", phone, { action: "react", value: "👏", target,
+      revision: host.view.revision });
+    await waitFor(() => host.view.reactions?.["1"]);
+    assert.equal(host.view.reactions["1"].targetId, host.view.seats[target].id);
     assert.equal(host.view.reactions["1"].value, "👏");
     await request(table + "/command", phone, { action: "react", value: "🔥", revision: host.view.revision }, 429);
 
@@ -121,6 +132,7 @@ test("three bots finish a practice game without changing the group's outstanding
     }
     await finishDeal();
     assert.equal(host.view.phase, "side-result");
+    assert.equal(host.view.nextDealAt - host.view.revealUntil, 12_000);
     const side = await request(ledger + "/history/2-1", phone);
     assert.equal(side.gameType, "ten-bid");
     assert.equal(side.status, "Practice");
@@ -130,12 +142,19 @@ test("three bots finish a practice game without changing the group's outstanding
     assert.deepEqual((await request(ledger + "/history/2", phone)).logs, []);
 
     for (let round = 1; round <= 5; round++) {
-      await advance("next");
+      if (round === 1) {
+        const due = host.view.nextDealAt;
+        await waitFor(() => host.view.phase === "bidding", 22_000);
+        assert.ok(host.view.now >= due);
+        assert.equal(host.view.nextDealAt, undefined);
+        assert.deepEqual(host.view.playedCards, []);
+      } else await advance("next");
       assert.equal(host.view.round, round);
       assert.equal(host.view.regularDealer, (round + 2) % 4);
       await finishDeal();
     }
     assert.equal(host.view.phase, "finished");
+    assert.equal(host.view.nextDealAt, undefined);
     if (host.view.scores.summary.pendingTie.length) await act("settle", { splitTie: true });
     const lastPlace = host.view.scores.summary.settlement.ranking.at(-1).id;
     await advance("rematch");

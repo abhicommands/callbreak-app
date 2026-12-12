@@ -341,6 +341,7 @@ test("four authenticated players rebid the same cards, recover seats, substitute
   assert.equal(revealUntil - finalTrick.completedAt, 4200);
   assert.equal((await game.command(recoveredHost, "next")).data.error, "The final trick is still being shown.");
   assert.equal(recoveredHost.view.clock, null);
+  assert.equal(recoveredHost.view.nextDealAt - revealUntil, 12_000);
   await waitFor(() => seats.every((player) => player.view.phase === "between" && !player.view.hand.length));
 
   const first = (await game.request(`${game.ledger}/snapshot`)).data;
@@ -367,7 +368,17 @@ test("four authenticated players rebid the same cards, recover seats, substitute
   assert.deepEqual((await game.request(`${game.ledger}/snapshot`)).data.game.roundData, first.game.roundData);
 
   await game.apply(recoveredHost, "remove", { target: corySeat });
+  assert.equal(recoveredHost.view.nextDealAt, undefined);
   assert.equal((await game.command(recoveredHost, "next")).status, 409);
+  const returning = game.actor("Cory");
+  const claim = await game.request(game.ledger + "/claim", { player: returning, body: { name: returning.name } });
+  assert.equal(claim.data.playerId, coryId);
+  await returning.connect();
+  assert.equal(returning.view.seat, corySeat);
+  assert.equal(returning.view.seats[corySeat].id, coryId);
+  assert.ok(returning.view.nextDealAt > returning.view.now);
+  await waitFor(() => recoveredHost.view.seats[corySeat]?.online);
+  await game.apply(recoveredHost, "remove", { target: corySeat });
   const replacement = game.actor("Dev");
   await game.join(replacement);
   await waitFor(() => recoveredHost.view.requests.length === 1);
@@ -375,6 +386,9 @@ test("four authenticated players rebid the same cards, recover seats, substitute
   seats[3] = replacement;
   await waitFor(() => recoveredHost.view.seats[corySeat]?.online);
   await game.apply(recoveredHost, "next");
+  assert.equal(recoveredHost.view.nextDealAt, undefined);
+  assert.equal(recoveredHost.view.settings.cardCounter, false);
+  assert.equal(recoveredHost.view.playedCards, undefined);
   const regularDealer = recoveredHost.view.dealer;
   const firstBidder = recoveredHost.view.turn;
   for (const [attempt, bids] of [[8, 8, 1, 1], [8, 10, 1, 1]].entries()) {
@@ -785,4 +799,31 @@ test("first returning friend hosts the next lobby after a completed game and car
   for (const [id, amount] of Object.entries(balances)) assert.equal(second.summary.payouts[id], amount);
   assert.deepEqual(second.game.settlementConfig.weights, [5, 10, 15]);
   assert.deepEqual((await game.request(game.ledger + "/history/1")).data.ledger.summary.payouts, balances);
+});
+
+test("new groups need no backup codes and the same name reclaims a departed lobby host", async t => {
+  const worker = await localWorker();
+  t.after(() => worker.dispose());
+  await worker.start();
+  const game = harness(t, worker.origin);
+  const [host] = game.players;
+  const setup = { player: host, body: { name: "Friday", player: host.name, settings: { currency: "NPR", cardCounter: true } } };
+  assert.equal((await game.request(game.path + "/setup", setup)).status, 201);
+  assert.equal((await game.request(game.path + "/setup", setup)).status, 200);
+  await host.connect();
+  await game.apply(host, "leave");
+  const newDevice = game.actor(host.name);
+  await game.join(newDevice);
+  await waitFor(() => host.view.seat === -1);
+  assert.ok(newDevice.view.owner && newDevice.view.host);
+  assert.equal((await game.command(host, "bots")).status, 403);
+  await game.apply(newDevice, "bots");
+  await game.apply(newDevice, "start");
+  assert.equal(newDevice.view.scores.game.currency, "NPR");
+  assert.equal(newDevice.view.scores.game.tableOptions.cardCounter, true);
+  const target = newDevice.view.seats.find(p => p.bot).id;
+  await game.apply(newDevice, "react", { target, value: "💣" });
+  const sender = newDevice.view.seats[newDevice.view.seat].id;
+  assert.equal(newDevice.view.reactions[sender].targetId, target);
+  assert.equal((await game.request(game.path + "/recover", { player: host, body: { newToken: hex(32) } })).status, 403);
 });

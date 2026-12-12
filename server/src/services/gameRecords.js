@@ -1,6 +1,7 @@
 import { assert } from "../utils/errors.js";
 import { balanceFromUnits, pendingSettlementTie } from "../utils/gameLogic.js";
 import { legalCards, nextSeat, winningPlay } from "./callbreakCards.js";
+import { DEFAULT_CURRENCY } from "./tableSettings.js";
 
 export function highBidTransfers({ bidderId, stake, outcome, opponentIds, shares }) {
   return opponentIds.map((opponent, index) => {
@@ -105,6 +106,7 @@ function regularStatus(game) {
 function entry(game, record, status, settled) {
   return {
     gameId: record.gameId, gameIndex: game.gameIndex, displayNumber: record.displayNumber,
+    currency: game.currency ?? DEFAULT_CURRENCY,
     mode: game.mode ?? "manual", gameType: record.gameType ?? "regular",
     practice: Boolean(game.practice), createdAt: record.createdAt, status, settlementApplied: settled,
   };

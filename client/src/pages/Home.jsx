@@ -1,7 +1,9 @@
 import React, { useRef, useState } from "react";
 import Setup from "./Setup.jsx";
 import { useNavigate } from "react-router-dom";
-import { editorStorageKey, recoveryStorageKey, setupLedger } from "../api.js";
+import { editorStorageKey, setupLedger } from "../api.js";
+import { PayoutFields } from "./online/TableSettings.jsx";
+import { readPayoutSettings } from "./online/readTableSettings.js";
 
 export default function Home() {
   const [panel, setPanel] = useState(() => new URLSearchParams(location.search).has("open") ? "Open" : "New");
@@ -12,7 +14,6 @@ export default function Home() {
     "Player 3",
     "Player 4",
   ]);
-  const [weights, setWeights] = useState(["1", "2", "3"]); // strings for easy typing
   const [startDealerIndex, setStartDealerIndex] = useState(0);
   const [autoAwardEnabled, setAutoAwardEnabled] = useState(false);
   const [openId, setOpenId] = useState("");
@@ -28,15 +29,13 @@ export default function Home() {
       pending.current = { input, ...setupLedger(payload, action) };
     }
     const attempt = pending.current;
-    // Keep locally generated credentials available even if the setup response is lost.
+    // Keep the editor key available even if the setup response is lost.
     localStorage.setItem(editorStorageKey(attempt.seriesId), attempt.editorKey);
-    sessionStorage.setItem(recoveryStorageKey(attempt.seriesId), attempt.recoveryKey);
     try {
       await attempt.submit();
     } catch (error) {
       if (error.status && error.status < 500) {
         localStorage.removeItem(editorStorageKey(attempt.seriesId));
-        sessionStorage.removeItem(recoveryStorageKey(attempt.seriesId));
         pending.current = null;
       }
       throw error;
@@ -44,7 +43,8 @@ export default function Home() {
     navigate(`/ledger/${attempt.seriesId}`);
   }
 
-  async function onCreate() {
+  async function onCreate(event) {
+    event.preventDefault();
     try {
       setBusy(true);
       setErr("");
@@ -52,21 +52,11 @@ export default function Home() {
       if (players.some((p) => !p.trim()))
         throw new Error("All 4 player names are required.");
 
-      const parsedWeights = weights.map((w) => {
-        if (w === "" || w == null) throw new Error("Weights cannot be empty.");
-        const n = Number(w);
-        if (!Number.isFinite(n) || n < 0)
-          throw new Error("Weights must be non-negative numbers.");
-        return n;
-      });
-      if (parsedWeights.length !== 3)
-        throw new Error("Provide exactly 3 weight values.");
-
       await submit({
         name,
         rulesVersion: 2,
         players,
-        weights: parsedWeights,
+        ...readPayoutSettings(new FormData(event.currentTarget)),
         startDealerIndex,
         autoAwardEnabled,
       }, "create");
@@ -100,7 +90,7 @@ export default function Home() {
 
   return <Setup title="Callbreak Ledger" choices={["New", "Open", "Restore"]} value={panel}
     onChange={next => { setPanel(next); setErr(""); }} error={err}>
-    <form hidden={panel !== "New"} onSubmit={event => { event.preventDefault(); onCreate(); }}>
+    <form hidden={panel !== "New"} onSubmit={onCreate}>
       <label>Ledger name<input value={name} required maxLength={80} onChange={event => setName(event.target.value)} /></label>
       <div className="setup-players">{players.map((player, index) => <label key={index}>
         {index ? "Seat " + (index + 1) : "Seat 1 · Owner"}
@@ -111,11 +101,7 @@ export default function Home() {
       <p className="setup-hint">Use four different names. Share the link only with your group.</p>
       <details className="setup-options">
         <summary>Scoring &amp; dealer</summary>
-        <div className="setting-fields weights">{["2nd", "3rd", "4th"].map((place, i) =>
-          <label key={place}>{place} pays
-            <input type="number" min="0" max="10000" step=".001" required inputMode="decimal" value={weights[i]}
-              onChange={event => setWeights(weights.map((value, index) => i === index ? event.target.value : value))} />
-          </label>)}</div>
+        <PayoutFields />
         <label>First dealer<select value={startDealerIndex} onChange={event => setStartDealerIndex(Number(event.target.value))}>
           {players.map((player, i) => <option key={i} value={i}>{player.trim() || "Player " + (i + 1)}</option>)}
         </select></label>

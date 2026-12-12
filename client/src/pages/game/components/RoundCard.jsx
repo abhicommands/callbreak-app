@@ -12,6 +12,7 @@ import {
 import HighBidPanel from "./HighBidPanel.jsx";
 
 export default function RoundCard({
+  currency,
   roundNumber,
   info,
   players,
@@ -128,7 +129,7 @@ export default function RoundCard({
 
       {highBidActive && (
         <div style={{ marginTop: 12 }}>
-          <HighBidPanel pool={pool} displayNumber={highBid.displayNumber}
+          <HighBidPanel currency={currency} pool={pool} displayNumber={highBid.displayNumber}
             round={roundNumber}
             bidderIds={highBid.bidderIds || []}
             players={players}

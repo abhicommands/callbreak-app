@@ -68,7 +68,6 @@
 .online-scores td, .online-scores th { padding: 7px; border-bottom: 1px solid var(--online-line); text-align: right; }
 .online-scores th:first-child { text-align: left; }
 .online-scores caption { padding: 10px 0 5px; text-align: left; font-weight: 650; }
-.online-round-score { margin-top: 6px; }
 .table-controls:not(:first-child) { margin-top: 10px; }
 .online-panel.table-controls:not([open]) { padding-block: 0; }
 
@@ -112,8 +111,6 @@
   animation: final-winner 180ms var(--winner-delay) ease-out forwards;
 }
 @keyframes final-winner { to { box-shadow: 0 0 0 2px var(--felt-gold), 0 4px 8px #12224399; } }
-.match-results-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-.match-results-heading h2 { margin: 0; }
 @keyframes deal-card-in {
   from { opacity: 0; transform: translate(var(--from-x), var(--from-y)) scale(0.77); }
   to { opacity: 1; transform: translate(0, 0) scale(1); }

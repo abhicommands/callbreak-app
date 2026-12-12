@@ -10,13 +10,13 @@ import {
 } from "../server/src/services/gameService.js";
 import { HttpError, assert } from "../server/src/utils/errors.js";
 import {
-  asObject, bearer, credential, digest, eventFromExport, failure, json, matches, payloadFor, readJson,
+  asObject, backupVerifier, bearer, credential, digest, eventFromExport, failure, json, matches, payloadFor, readJson,
   type Event, type Payload,
 } from "./protocol";
 import { OnlineTable, TABLE_KEY, TABLE_ROUTE } from "./onlineTable";
 
 interface Env {
-  LEDGER: DurableObjectNamespace<Ledger>;
+  LEDGER: DurableObjectNamespace<CallbreakLedger>;
   LEDGER_IDLE_SECONDS?: string;
 }
 
@@ -43,7 +43,7 @@ function parseGame(data: string): Game {
   return JSON.parse(data);
 }
 
-export class Ledger extends DurableObject<Env> {
+export class CallbreakLedger extends DurableObject<Env> {
   private table: OnlineTable = new OnlineTable(this.ctx, {
     exists: () => Boolean(this.findLedger()),
     roster: () => {
@@ -437,7 +437,7 @@ export class Ledger extends DurableObject<Env> {
     const [verifier, fingerprint, replacement] = await Promise.all([
       digest(token),
       digest(route + "\n" + raw),
-      route === "setup" ? digest(credential(recoveryKey)) :
+      route === "setup" ? backupVerifier(recoveryKey) :
         route === "recover" ? digest(credential(newEditorKey)) : Promise.resolve(null),
     ]);
     if (replacement) assert(!matches(verifier, replacement), 400, "Use separate editor and recovery credentials.");
@@ -535,7 +535,8 @@ export class Ledger extends DurableObject<Env> {
               assert(game.players.some((p: {id: string}) => p.id === hostId), 400, "Include the ledger owner in the four seats.");
               const highestId = Math.max(...Object.keys(game.balanceUnits).map(Number), ...Object.keys(this.table.memberTokens()).map(Number));
               this.table.prepareGroup(seriesId, game.gameIndex, game.name, game.players, hostId,
-                host, recovery, fields.settings, highestId + 1, game.roundInfo[1].dealerId);
+                host, recovery, { ...game.pace, ...game.tableOptions, ...game.settlementConfig,
+                  minimumBid: game.minimumBid, currency: game.currency }, highestId + 1, game.roundInfo[1].dealerId);
             } else {
               // Older tables could remember a guest credential without ever
               // recording that identity. Never let it attach to a future member.

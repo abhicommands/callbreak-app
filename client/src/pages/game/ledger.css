@@ -31,7 +31,7 @@
   padding: clamp(14px,2.8vw,25px);
   border-bottom: 3px solid var(--gold);
 }
-.ledger-page .ledger-meta, .ledger-stakes, .record-meta {
+.ledger-page .ledger-meta, .ledger-stakes {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -124,17 +124,11 @@
 .ledger-page .next-game input[type=radio] { accent-color: var(--action); width: 18px; height: 18px; }
 .ledger-page .next-game button { font-size: .875rem; }
 .ledger-page .next-game form { max-width: 740px; }
-.ledger-page :is(.transfers li,.ledger-options,.online-round-score) { border-color: var(--line); }
-.ledger-page .online-round-score { border-top: 1px solid var(--line); }
-.ledger-page .online-round-score summary { color: var(--link); }
-.ledger-page .match-game-totals { padding: 0; border: 0; margin-top: 0; box-shadow: none; background: none; }
-.ledger-page .match-game-totals h2 { margin-top: 0; }
+.ledger-page :is(.transfers li,.ledger-options) { border-color: var(--line); }
 .ledger-page .rank-number { font-weight: 500; color: var(--muted); margin-right: 4px; }
 .ledger-page .tie-actions label { width: 100%; max-width: 22rem; }
 .ledger-page .tie-actions table { margin-bottom: 6px; }
 .ledger-page .tie-actions button { flex: 1 1 160px; }
-.ledger-page .record-meta { font-size: .875rem; color: var(--muted); }
-.ledger-page .game-record h3 { margin: .85em 0; }
 .ledger-page .practice-note { padding: 8px; color: var(--warning); background: var(--warning-surface); border-radius: 6px; }
 
 .ledger-page .game-log {
@@ -215,7 +209,7 @@
   .ledger-page [id^=deal-] th:first-child { width: 32%; }
   .ledger-page .player-claim { display: grid; grid-template-columns: minmax(0,1fr); }
   .ledger-page .player-claim button { width: 100%; }
-  .ledger-page :is(#standings,#balances,.ledger-sidebar) table:not(.online-scores) th:first-child { width: 9%; }
+  .ledger-page :is(#standings,#balances,.ledger-sidebar) table:not(.online-scores,.paper-table) th:first-child { width: 9%; }
 }
 @media (max-height: 460px) and (orientation: landscape) {
   .ledger-page .game-log[open] { padding: 6px 10px; display: grid; grid-template-columns: 1fr auto; }
@@ -229,3 +223,11 @@
   .record-card { min-height: 45px; font-size: 1rem; }
   .record-card > span { font-size: 1.1rem; }
 }
+
+.ledger-page :is(.game-record, .ledger-sheet) > .ledger-primary { display: block; width: min(100%, 560px); margin: 20px auto 0; }
+.ledger-page .game-record h3 { text-align: center; font: 600 1.2rem Georgia,serif; }
+[data-theme=dark] .ledger-page .game-log { --log-bg: var(--surface); color: var(--ink); }
+[data-theme=dark] .ledger-page .game-log button { color: var(--link); }
+[data-theme=dark] .ledger-page .game-log header { border-color: var(--line); }
+[data-theme=dark] .ledger-page :is(.log-scroll,.log-scroll th:first-child) { background: var(--tint); box-shadow: none; }
+[data-theme=dark] .ledger-page .game-log::backdrop { background: #060814ba; }

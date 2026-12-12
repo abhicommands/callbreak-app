@@ -5,7 +5,7 @@ export type Payload = Record<string, unknown>;
 export type Event = { revision: number; action: string; payload: Payload; at: number };
 
 const fields: Record<string, string[]> = {
-  create: ["name", "players", "weights", "stake", "startDealerIndex", "autoAwardEnabled", "mode", "minimumBid", "rulesVersion", "pace", "practice", "botIds"],
+  create: ["name", "players", "weights", "stake", "currency", "startDealerIndex", "autoAwardEnabled", "mode", "minimumBid", "rulesVersion", "pace", "practice", "botIds"],
   "register-member": ["id", "name"],
   "open-online": ["settings"],
   "seat-online-game": ["players", "dealerId", "settings", "practice"],
@@ -88,6 +88,12 @@ export function credential(value: unknown) {
     throw new HttpError(403, "A valid private credential is required.");
   }
   return value;
+}
+
+// A new group only needs its link and player names. Existing clients can
+// still supply a backup credential. This marker can never match a SHA-256 digest.
+export function backupVerifier(value: unknown) {
+  return value === undefined ? "disabled" : digest(credential(value));
 }
 
 export function bearer(request: Request) {

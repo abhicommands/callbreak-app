@@ -1,7 +1,7 @@
 import React from "react";
+import { payoutLabel } from "../../online/readTableSettings.js";
 
 export default function GameHeader({ game, connected }) {
-  const { weights, stake } = game.settlementConfig;
   const number = game.displayNumber ?? game.gameIndex;
   const online = game.mode === "online";
   return <header className="ledger-mast">
@@ -12,7 +12,7 @@ export default function GameHeader({ game, connected }) {
     {online ? <h2>Game {number} · {game.name}</h2> : <h1>{game.name}</h1>}
     <div className="ledger-stakes">
       {!online && <strong>Game {number}</strong>}
-      <span>Payouts {weights.join(" / ")} × {stake}</span>
+      <span>Payouts {payoutLabel({ ...game.settlementConfig, currency: game.currency })}</span>
       {game.practice && <strong>Practice · No balance changes</strong>}
     </div>
   </header>;

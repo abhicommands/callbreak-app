@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { formatBalance } from "./ui.js";
+import { money } from "./ui.js";
 
 export default function TieSettlement({ players, previews, roster, ready, onSettle }) {
   const [winner, setWinner] = useState("");
@@ -15,16 +15,18 @@ export default function TieSettlement({ players, previews, roster, ready, onSett
             {players.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select>
         </label>
-        {previews?.split && <table className="online-scores" aria-live="polite">
-          <caption>Payout preview</caption>
-          <thead><tr><th scope="col">Player</th><th scope="col">Split</th>
-            {chosen && <th scope="col">Selected winner</th>}</tr></thead>
-          <tbody>{(roster ?? previews.split.ranking).map(({ id, name }) => <tr key={id}>
-            <th scope="row">{name}</th>
-            <td>{formatBalance(previews.split.perPlayerDelta[id])}</td>
-            {chosen && <td>{formatBalance(chosen.perPlayerDelta[id])}</td>}
-          </tr>)}</tbody>
-        </table>}
+        {previews?.split && <details className="tie-preview">
+          <summary>Payout preview</summary>
+          <table className="online-scores" aria-label="Payout preview" aria-live="polite">
+            <thead><tr><th scope="col">Player</th><th scope="col">Split</th>
+              {chosen && <th scope="col">Selected winner</th>}</tr></thead>
+            <tbody>{(roster ?? previews.split.ranking).map(({ id, name }) => <tr key={id}>
+              <th scope="row">{name}</th>
+              <td>{money(previews.split.perPlayerDelta[id], previews.split.currency)}</td>
+              {chosen && <td>{money(chosen.perPlayerDelta[id], chosen.currency)}</td>}
+            </tr>)}</tbody>
+          </table>
+        </details>}
         <button type="button" disabled={!ready || !winner} onClick={() => onSettle({ winnerId: winner })}>
           Award to selected player
         </button>

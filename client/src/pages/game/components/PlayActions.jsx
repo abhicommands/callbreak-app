@@ -1,9 +1,9 @@
 import React, { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { editorStorageKey, recoveryStorageKey } from "../../../api.js";
+import { editorStorageKey } from "../../../api.js";
 import { SettingsFields } from "../../online/TableSettings.jsx";
 import { readTableSettings } from "../../online/readTableSettings.js";
-import { hostKey, seatKey } from "../../online/useTable.js";
+import { seatKey } from "../../online/useTable.js";
 
 function NextGame({ game, ownerId, busy, start, nextPlayerId }) {
   const disclosure = useRef(null);
@@ -77,7 +77,7 @@ function NextGame({ game, ownerId, busy, start, nextPlayerId }) {
               <option key={m.id} value={m.id}>{m.name} · #{m.id}</option>)}</select></label>)}
         </fieldset>
         <details className="setup-options"><summary>Rules &amp; payouts</summary>
-          <SettingsFields online={mode === "online"} settings={{ ...game.settlementConfig, ...game.pace, ...game.tableOptions, minimumBid: game.minimumBid }} />
+          <SettingsFields currencyLocked online={mode === "online"} settings={{ ...game.settlementConfig, ...game.pace, ...game.tableOptions, currency: game.currency ?? "USD", minimumBid: game.minimumBid }} />
         </details>
         <button className="ledger-primary" disabled={busy}>Create {mode === "online" ? "online" : "in-person"} game</button>
       </form>
@@ -101,13 +101,9 @@ export default function PlayActions({ snapshot, editorKey, hostId, busy, command
       onPlay();
       if (action === "open-online" || payload.mode === "online") {
         localStorage.setItem(seatKey(id), editorKey);
-        const recovery = sessionStorage.getItem(recoveryStorageKey(id));
-        if (recovery) localStorage.setItem(hostKey(id), recovery);
         navigate("/play/" + id);
       } else {
         localStorage.setItem(editorStorageKey(id), editorKey);
-        const recovery = localStorage.getItem(hostKey(id));
-        if (recovery) sessionStorage.setItem(recoveryStorageKey(id), recovery);
         window.scrollTo(0, 0);
       }
     } catch (err) { setNotice(err.message); }
@@ -120,12 +116,12 @@ export default function PlayActions({ snapshot, editorKey, hostId, busy, command
     {online && onlineTable && !tableEnded && <div className="play-actions">
       <Link className="ledger-primary" to={"/play/" + id}>{finished ? "Online table" : "Resume online game"}</Link>
     </div>}
-    {!online && !finished && <div className="play-actions">
+    {!online && !finished && editorKey && <div className="play-actions">
       <a className="ledger-primary" onClick={onPlay} href={openRound ? "#deal-" + openRound : "#resolve-game"}>
         {game.recordedRounds.length ? "Resume in person" : "Play in person"}
       </a>
       {canStart && !game.recordedRounds.length && <button disabled={busy} onClick={() =>
-        start("open-online", { settings: { ...game.settlementConfig, ...game.pace, ...game.tableOptions, minimumBid: game.minimumBid } })}>
+        start("open-online", { settings: { ...game.settlementConfig, ...game.pace, ...game.tableOptions, currency: game.currency ?? "USD", minimumBid: game.minimumBid } })}>
         Play online
       </button>}
     </div>}

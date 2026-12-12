@@ -17,7 +17,10 @@ test("copy buttons confirm in place and provide a manual fallback", async ({ pag
       await page.goto(worker.origin + (online ? "/play" : "/ledger"));
       if (online) await page.getByLabel("Your name").fill("Host");
       await page.getByRole("button", { name: online ? "Create online table" : "Create Ledger" }).click();
+      await expect(page).toHaveURL(/\/(?:ledger|play)\/[a-f0-9]{32}$/);
       if (!online) await page.getByRole("button", { name: "More", exact: true }).click();
+      await expect(page.getByRole("code")).toHaveText(/[a-f0-9]{32}/);
+      await expect(page.getByLabel(online ? "Invite link" : "Link to copy", { exact: true })).toHaveCount(0);
       const button = page.getByRole("button", { name: online ? "Copy invite link" : "Copy ledger link" });
       await button.click();
       await expect(page.getByRole("button", { name: "Copied!", exact: true })).toBeVisible();
@@ -27,7 +30,7 @@ test("copy buttons confirm in place and provide a manual fallback", async ({ pag
       await page.evaluate(() => { window.blockCopy = true; });
       await button.click();
       await expect(page.getByRole("button", { name: "Copy manually" })).toBeVisible();
-      await expect(page.getByLabel(online ? "Invite link" : "Link to copy", { exact: true })).toHaveValue(ledgerLink);
+      await expect(page.getByLabel("Link to copy", { exact: true })).toHaveValue(ledgerLink);
 
       await page.goto(worker.origin + (online ? "/play" : "/ledger"));
       await page.getByRole("button", { name: online ? "Join" : "Open", exact: true }).click();
