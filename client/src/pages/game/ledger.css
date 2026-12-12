@@ -1,0 +1,225 @@
+/* Keep callers, amounts and game numbers in the same visual order across modes. */
+.ledger-page {
+  --online-line: var(--line);
+  --online-ink: var(--ink);
+  --online-action: var(--action);
+  --gold: #d6ae62;
+  overflow-wrap: anywhere;
+  padding-bottom: max(24px,env(safe-area-inset-bottom)) !important;
+}
+:root:not([data-theme=dark]) .ledger-page {
+  --action: #083f36;
+  --link: #105144;
+  --surface: #fffef9;
+  --tint: #eef1e8;
+  --muted: #52645b;
+  --line: #d7ded4;
+  --ink: #192f29;
+}
+.ledger-page :is(input:not([type=radio],[type=checkbox]),select,summary) { min-height: 44px; }
+.ledger-page :is(input,select) { padding: 8px; min-width: 0; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.ledger-page :is(summary,button,a) { cursor: pointer; touch-action: manipulation; }
+.ledger-page summary { align-content: center; font-weight: 650; }
+.ledger-page :focus-visible { outline: 3px solid #b17e24; outline-offset: 2px; }
+.ledger-page :is(h2,h3) { font: bold 1.3rem/1.2 Georgia, serif; letter-spacing: -.025em; }
+.ledger-page :is([role=alert],.balance-debit) { color: var(--danger); }
+.ledger-page .ledger-note { font-size: .875rem; color: var(--muted); }
+.ledger-page .ledger-mast {
+  color: #f9f6ea;
+  background: #083f36;
+  border-radius: 16px;
+  padding: clamp(15px,3.4vw,30px);
+  border-bottom: 3px solid var(--gold);
+}
+.ledger-page .ledger-meta, .ledger-stakes, .record-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+.ledger-page .ledger-meta, .ledger-page .ledger-meta h1 {
+  margin: 0;
+  color: #ede2bd;
+  font: 600 .8125rem/1.4 system-ui,sans-serif;
+  letter-spacing: 0;
+}
+.ledger-page .ledger-meta .sync-state { color: #d2e7db; font-size: .75rem; font-weight: 500; }
+.ledger-meta .sync-state[data-online]::before { background: #85dfac; }
+.ledger-page .ledger-mast > :is(h1,h2) {
+  font: 600 clamp(1.8rem,5vw,2.9rem)/1.1 Georgia,serif;
+  margin: .48em 0;
+  letter-spacing: -.035em;
+}
+.ledger-stakes { justify-content: start; color: #f8f6ee; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.ledger-stakes strong { color: #ffe4ac; }
+.play-actions { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 8px; margin-top: 12px; }
+.ledger-page :is(.play-actions > *, .ledger-primary, .tie-actions button, .ledger-controls button, .record-list button,
+  .ledger-archive > button, .next-game button, .game-log button) {
+  min-height: 46px;
+  background: var(--surface);
+  color: var(--link);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  padding: 8px 12px;
+  font: 650 .925rem/1.25 system-ui,sans-serif;
+  text-decoration: none;
+}
+.ledger-page :is(.ledger-primary, .tie-actions button, .ledger-controls button, .record-list button[aria-pressed=true], .next-game button[aria-pressed=true]) {
+  background: var(--action);
+  border-color: var(--action);
+  color: white;
+}
+.ledger-page .ledger-jumps {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  grid-template-columns: none;
+  gap: 2px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ledger-page .ledger-jumps a { background: none; padding: 0; justify-content: center; font-size: .875rem; color: var(--link); }
+.ledger-page :is(#settings,#resolve-game,#game-history) { scroll-margin-top: 60px; }
+.ledger-page .ledger-archive > button { justify-content: space-between; width: 100%; }
+.ledger-page .ledger-archive > button span { font-size: 1rem; }
+.ledger-page .ledger-layout[hidden] { display: none; }
+.ledger-page .ledger-layout > *, .ledger-page .ledger-options form { min-width: 0; }
+.ledger-page .ledger-layout th, .ledger-page .online-scores { overflow-wrap: anywhere; }
+.ledger-page [id^=deal-] > section > div:first-child > span {
+  font-size: .725rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+.ledger-page [id^=deal-] input[type=number] { text-align: center; font-variant-numeric: tabular-nums; }
+.ledger-page #resolve-game { margin-top: 16px; }
+.ledger-page .ledger-sheet, .ledger-page .record-browser, .ledger-page .player-claim {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: clamp(12px,2vw,20px);
+  margin-top: 12px;
+  min-width: 0;
+}
+.ledger-page .player-claim { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.ledger-page .player-claim label { flex: 1 1 150px; min-width: 0; }
+.ledger-page .player-claim small { flex-basis: 100%; color: var(--muted); }
+.ledger-page :is(.player-claim, .record-browser) label { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; font-weight: 600; font-size: .875rem; }
+.ledger-page :is(.player-claim, .record-browser) :is(input,select) { width: 100%; font-weight: 400; }
+.ledger-page .next-game fieldset { padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.ledger-page .next-game label:has(input[type=radio]) { align-items: center; gap: 8px; }
+.ledger-page .next-game input[type=radio] { accent-color: var(--action); width: 18px; height: 18px; }
+.ledger-page .next-game button { font-size: .875rem; }
+.ledger-page .next-game form { max-width: 740px; }
+.ledger-page :is(.transfers li,.ledger-options,.online-round-score) { border-color: var(--line); }
+.ledger-page .online-round-score { border-top: 1px solid var(--line); }
+.ledger-page .online-round-score summary { color: var(--link); }
+.ledger-page .match-game-totals { padding: 0; border: 0; margin-top: 0; box-shadow: none; background: none; }
+.ledger-page .match-game-totals h2 { margin-top: 0; }
+.ledger-page .rank-number { font-weight: 500; color: var(--muted); margin-right: 4px; }
+.ledger-page .tie-actions label { width: 100%; max-width: 22rem; }
+.ledger-page .tie-actions table { margin-bottom: 6px; }
+.ledger-page .tie-actions button { flex: 1 1 160px; }
+.ledger-page .record-list { display: flex; overflow-x: auto; gap: 8px; margin: 10px 0; padding: 6px 4px; }
+.ledger-page .record-list button { align-items: start; flex: none; flex-direction: column; gap: 4px; }
+.ledger-page .record-list span { font-size: .75rem; font-weight: 500; }
+.ledger-page .record-meta { font-size: .875rem; color: var(--muted); }
+.ledger-page .game-record h3 { margin: .85em 0; }
+.ledger-page .practice-note { padding: 8px; color: var(--warning); background: var(--warning-surface); border-radius: 6px; }
+
+.ledger-page .game-log {
+  --log-bg: #f8f6ee;
+  background: var(--log-bg);
+  color: #123a32;
+  border: 0;
+  padding: clamp(10px,2vw,24px);
+  width: min(930px,96vw);
+  max-width: none;
+  max-height: calc(100dvh - 20px);
+  border-radius: 18px;
+  box-shadow: 0 16px 40px #00191033;
+  overscroll-behavior: contain;
+}
+.ledger-page .game-log::backdrop { background: #001813bd; }
+.ledger-page .game-log :is(header,nav,footer) { display: flex; align-items: center; gap: 12px; }
+.ledger-page .game-log header { justify-content: space-between; border-bottom: 1px solid #cad5c9; padding-bottom: 6px; }
+.ledger-page .game-log :is(nav,footer) { justify-content: center; }
+.ledger-page .game-log h3 { font-size: 1.25rem; margin: 12px 0; min-width: 110px; text-align: center; }
+.ledger-page .game-log button { background: transparent; border: 0; min-width: 44px; padding: 0; font-size: 1.75rem; color: #083f36; }
+.ledger-page .game-log button:disabled { opacity: .23; }
+.ledger-page .game-log footer { margin-top: 14px; font-size: .8125rem; font-weight: 600; }
+.game-log footer span::before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  box-sizing: border-box;
+  width: 14px;
+  height: 18px;
+  margin-right: 6px;
+  border-radius: 3px;
+  background: #fff;
+  border: 2px solid #148046;
+}
+.game-log footer span + span::before { background: #ffe8ad; border: 1px solid #ce9a35; }
+.log-scroll { overflow-x: auto; overscroll-behavior-x: contain; background: #e5eae0; border-radius: 10px; }
+.ledger-page .log-scroll table { border-spacing: 0; table-layout: auto; min-width: 100%; text-align: center; }
+.ledger-page .log-scroll :is(thead, tbody tr:nth-child(even)) { background: none; }
+.ledger-page .log-scroll th { font-size: .8125rem; padding: 10px 4px; }
+.ledger-page .log-scroll th:first-child {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  background: #e5eae0;
+  box-shadow: 1px 0 #c7d3c6;
+  min-width: clamp(74px,21vw,114px);
+  max-width: 114px;
+  padding: 6px 10px;
+  text-align: left;
+}
+.ledger-page .log-scroll td { padding: 0 3px 8px !important; min-width: 44px; max-width: 58px; }
+.record-card {
+  display: grid;
+  place-content: center;
+  min-width: 38px;
+  min-height: 59px;
+  background: #fffefb;
+  color: #192421;
+  box-shadow: 0 1px 3px #132e241f;
+  border: 1px solid #cdd1c6;
+  border-radius: 6px;
+  font: bold 1.18rem/1.02 Georgia,serif;
+}
+.record-card > span { font-size: 1.45rem; }
+.record-card[data-red] { color: #ba2331; }
+.record-card[data-led] { background: #ffe8ad; border-color: #ce9a35; }
+.record-card[data-won] { box-shadow: inset 0 0 0 2px #148046; border-color: #148046; }
+@media (min-width: 761px) {
+  .ledger-page .next-game form { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 0 16px; max-width: 100%; }
+  .ledger-page .next-game fieldset:nth-child(2) { grid-column: 1; grid-row: 2/4; }
+  .ledger-page .next-game fieldset:first-child { grid-column: 1/-1; }
+  .ledger-page .next-game form > button { grid-column: 1/-1; }
+}
+@media (max-width: 480px) {
+  .ledger-page .deal-strip strong, .ledger-page .ledger-jumps a { font-size: .8125rem; }
+  .ledger-page .deal-strip small { font-size: .75rem; }
+  .ledger-page [id^=deal-] th:first-child { width: 32%; }
+  .ledger-page .player-claim { display: grid; grid-template-columns: minmax(0,1fr); }
+  .ledger-page .player-claim button { width: 100%; }
+  .ledger-page :is(#standings,#balances,.ledger-sidebar) table:not(.online-scores) th:first-child { width: 9%; }
+  .ledger-page .record-list button { font-size: .8125rem; }
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  .ledger-page .game-log[open] { padding: 6px 10px; display: grid; grid-template-columns: 1fr auto; }
+  .ledger-page .game-log header { padding: 0; border: 0; }
+  .ledger-page .game-log nav { grid-column: 1; grid-row: 1; justify-self: end; margin-right: 48px; }
+  .ledger-page .game-log header { grid-column: 1; grid-row: 1; }
+  .ledger-page .game-log .log-scroll, .ledger-page .game-log footer { grid-column: 1/-1; }
+  .ledger-page .game-log footer { margin-top: 5px; }
+  .ledger-page .log-scroll th { padding-block: 4px; }
+  .ledger-page .log-scroll td { padding-bottom: 4px !important; }
+  .record-card { min-height: 45px; font-size: 1rem; }
+  .record-card > span { font-size: 1.1rem; }
+}

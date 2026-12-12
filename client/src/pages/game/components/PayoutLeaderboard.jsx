@@ -7,7 +7,7 @@ export default function PayoutLeaderboard({ summary, children }) {
   const bench = summary?.inactivePlayers || [];
   const uniquePlayers = new Map();
   [...active, ...bench].forEach((player) => {
-    if (player && !uniquePlayers.has(player.id)) {
+    if (player && !player.bot && !uniquePlayers.has(player.id)) {
       uniquePlayers.set(player.id, player);
     }
   });
@@ -21,13 +21,13 @@ export default function PayoutLeaderboard({ summary, children }) {
 
   return (
     <Card>
-      <h3 style={{ marginTop: 0 }}>Series Ledger</h3>
+      <h3 style={{ marginTop: 0 }}>Series balances</h3>
       <table style={tableStyle}>
         <thead>
           <tr>
             <th style={thStyle}>#</th>
             <th style={{ ...thStyle, textAlign: "left" }}>Player</th>
-            <th style={thStyle}>Payout</th>
+            <th style={thStyle}>Balance</th>
           </tr>
         </thead>
         <tbody>
@@ -43,7 +43,7 @@ export default function PayoutLeaderboard({ summary, children }) {
         </tbody>
       </table>
       <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 6 }}>
-        Ledger updates after side games and final settlement.
+        Positive balances are owed to you. Negative balances are yours to pay.
       </div>
       {children}
     </Card>

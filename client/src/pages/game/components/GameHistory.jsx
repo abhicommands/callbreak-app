@@ -1,184 +1,124 @@
-import React, { useMemo } from "react";
-import GameTotals from "./GameTotals.jsx";
+import React, { useEffect, useState } from "react";
+import { ledgerPath, request } from "../../../api.js";
+import GameTotals, { DealScores } from "./GameTotals.jsx";
+import GameLog from "./GameLog.jsx";
 import { PaymentReceipts } from "./LedgerControls.jsx";
-import { Card, inputStyle, tableStyle, thStyle, tdStyle, pillStyle } from "./ui.js";
+import { formatBalance } from "./ui.js";
 
-export default function GameHistory({
-  series,
-  history,
-  error,
-  loading,
-  selectedGameId,
-  onSelectGame,
-}) {
-  const players = useMemo(() => history?.players || [], [history]);
-  const formatTs = (ts) => (ts ? new Date(ts).toLocaleString() : "");
+const types = { regular: "Regular", "eight-bid": "Eight-bid", "ten-bid": "Ten-bid" };
+const mode = (game) => game.mode === "online" ? "Online" : "In person";
+const number = (game) => game.displayNumber ?? game.gameIndex;
 
-  const roundSummaries = useMemo(() => {
-    if (!history?.roundHistory) return [];
-    return Object.entries(history.roundHistory)
-      .map(([roundKey, snapshot]) => ({
-        round: Number(roundKey),
-        snapshot,
-      }))
-      .sort((a, b) => a.round - b.round);
-  }, [history]);
+function SideResult({ record }) {
+  const { players, bidderId, outcome, bid, payouts, multiplier, logs } = record;
+  const caller = players.find(({ id }) => id === bidderId);
+  const wins = logs?.[0]?.wins;
+  return <>
+    <h3>Game {number(record)} · {types[record.gameType]}</h3>
+    <p>{caller?.name} called {bid} · {outcome === "WIN" ? "Won" : outcome === "LOSS" ? "Lost" : record.status}
+      {multiplier != null && " · " + multiplier + "× payout"}</p>
+    <table className="online-scores">
+      <thead><tr><th scope="col">Player</th>{wins && <th scope="col">Won</th>}<th scope="col">Net payout</th></tr></thead>
+      <tbody>{players.map(({ id, name }, seat) => <tr key={id}>
+        <th scope="row">{name}</th>
+        {wins && <td>{wins[seat]}</td>}
+        <td>{formatBalance(payouts?.[id] ?? 0)}</td>
+      </tr>)}</tbody>
+    </table>
+  </>;
+}
 
-  const standings = history?.settlement?.ranking || [];
-  const names = Object.fromEntries(players.map(({ id, name }) => [id, name]));
+function Record({ record }) {
+  const { game, summary } = record.ledger ?? {};
+  const config = record.settlementConfig ?? game.settlementConfig;
+  const finished = record.completedAt ?? (game && record.resolvedAt);
+  return <article className="game-record">
+    <div className="record-meta">
+      <span>{mode(record)} · {record.status}</span>
+      <span>{config.weights.join(" / ")} × {config.stake}</span>
+    </div>
+    {record.practice && <p className="practice-note">Practice with bots · No balance changes</p>}
+    {game ? <>
+      <h3>Game {number(record)} · {game.name}</h3>
+      <GameTotals summary={summary} archived={Boolean(game.settlementApplied || game.settlementSkipped || game.closedAt)} />
+      {game.settlementSkipped && <p>Payout skipped after substitutions.</p>}
+      <DealScores game={game} />
+      <PaymentReceipts game={game} />
+    </> : <SideResult record={record} />}
+    <p className="ledger-note">Started {new Date(record.createdAt).toLocaleString()}
+      {finished ? " · Finished " + new Date(finished).toLocaleString() :
+        record.resolvedAt && " · Posted " + new Date(record.resolvedAt).toLocaleString()}</p>
+    {record.mode === "online" && <GameLog record={record} />}
+  </article>;
+}
 
-  return (
-    <Card accent="var(--line)" bg="var(--tint)">
-      <div
-        style={{
-          display: "flex",
-          gap: 12,
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-        }}
-      >
-        <h3 style={{ margin: 0 }}>Game History</h3>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <label htmlFor="history-game">Game</label>
-          <select
-            id="history-game"
-            value={selectedGameId || ""}
-            onChange={(event) => onSelectGame(event.target.value || null)}
-            style={{ ...inputStyle, width: 220 }}
-            disabled={loading || !series}
-          >
-            {!selectedGameId && <option value="">Select a settled game</option>}
-            {series &&
-              series.games.map((game) => (
-                <option
-                  key={game.gameId}
-                  value={game.gameId}
-                  disabled={game.gameId === series.currentGameId && !["Posted", "Ended", "Payout skipped"].includes(game.status)}
-                >
-                  {`Game ${game.gameIndex} • ${formatTs(game.createdAt)}`}
-                  {game.status ? " · " + game.status : ""}
-                </option>
-              ))}
-          </select>
-        </div>
-      </div>
+function HistoryBrowser({ path, revision }) {
+  const [entries, setEntries] = useState(null);
+  const [before, setBefore] = useState(null);
+  const [choice, setChoice] = useState("");
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+  const latest = entries?.find((game) => game.gameType === "regular" && game.settlementApplied)
+    ?? entries?.find((game) => game.status === "Posted") ?? entries?.[0];
+  const selected = choice || latest?.gameId;
+  useEffect(() => {
+    const controller = new AbortController();
+    request(path, { signal: controller.signal }).then(({ games, nextBefore }) => {
+      setBefore(nextBefore);
+      setEntries([...games].sort((a, b) => number(b) - number(a)));
+      setError("");
+    }).catch((err) => {
+      if (!controller.signal.aborted) setError(err.message);
+    });
+    return () => controller.abort();
+  }, [path, revision]);
+  useEffect(() => {
+    if (!selected) return;
+    const controller = new AbortController();
+    request(path + "/" + selected, { signal: controller.signal }).then((record) => {
+      setResult({ id: selected, record });
+    }).catch((err) => {
+      if (!controller.signal.aborted) setResult({ id: selected, error: err.message });
+    });
+    return () => controller.abort();
+  }, [path, revision, selected]);
 
-      {error && (
-        <div style={{ color: "var(--danger)", marginTop: 8, fontSize: 13 }}>{error}</div>
-      )}
+  if (error) return <p role="alert">{error}</p>;
+  if (!entries) return <p role="status">Loading history…</p>;
+  if (!entries.length) return <p>Completed games appear here.</p>;
+  return <div className="record-browser">
+    <label>Past game
+      <select value={selected} onChange={(event) => setChoice(event.target.value)}>
+        {entries.map((item) => <option key={item.gameId} value={item.gameId}>
+          Game {number(item)} · {types[item.gameType]} · {mode(item)} · {new Date(item.createdAt).toLocaleDateString()} · {item.status}
+        </option>)}
+      </select>
+    </label>
+    {before && <button onClick={async () => {
+      try {
+        const page = await request(path + "?before=" + before);
+        setEntries([...entries, ...page.games.reverse()]);
+        setBefore(page.nextBefore);
+      } catch (err) { setError(err.message); }
+    }}>Load older games</button>}
+    <div className="record-list" aria-label="Games by number" role="group">
+      {entries.map((item) => <button key={item.gameId} aria-pressed={selected === item.gameId}
+        onClick={() => setChoice(item.gameId)}>
+        <b>Game {number(item)} · {types[item.gameType]}</b>
+        <span>{mode(item)} · {item.practice ? "Practice" : item.status}</span>
+      </button>)}
+    </div>
+    {result?.id !== selected ? <p role="status">Loading game…</p> :
+      result.error ? <p role="alert">{result.error}</p> : <Record key={selected} record={result.record} />}
+  </div>;
+}
 
-      {loading && (
-        <div style={{ marginTop: 12, fontSize: 13, color: "var(--muted)" }}>
-          Loading history…
-        </div>
-      )}
-
-      {!loading && history && roundSummaries.length === 0 && !error && (
-        <div style={{ marginTop: 12, fontSize: 13, color: "var(--muted)" }}>
-          No rounds recorded for this game yet.
-        </div>
-      )}
-
-      {!loading && history && roundSummaries.length > 0 && (
-        <>
-          <div
-            style={{
-              marginTop: 12,
-              fontSize: 13,
-              color: "var(--muted)",
-              display: "flex",
-              gap: 10,
-              flexWrap: "wrap",
-            }}
-          >
-            {history.resolvedAt && <span>Resolved at {formatTs(history.resolvedAt)}</span>}
-            <span style={pillStyle}>{history.name}</span>
-          </div>
-
-          {roundSummaries.map(({ round, snapshot }) => {
-            const rows = players
-              .map((player) => {
-                const points =
-                  snapshot.points?.[player.id] != null
-                    ? Number(snapshot.points[player.id])
-                    : null;
-                return {
-                  id: player.id,
-                  name: player.name,
-                  points,
-                  bid: snapshot.bids?.[player.id] ?? null,
-                  actual: snapshot.actuals?.[player.id] ?? null,
-                };
-              })
-              .sort((a, b) => (b.points ?? -Infinity) - (a.points ?? -Infinity));
-
-            return (
-              <div key={round} style={{ marginTop: 16 }}>
-                <h4 style={{ margin: "0 0 8px" }}>
-                  Round {round}
-                  <span style={{ fontSize: 13, color: "var(--muted)", marginLeft: 8 }}>
-                    {snapshot.status} · Dealer {names[snapshot.dealerId]}
-                  </span>
-                </h4>
-                <table style={tableStyle}>
-                  <thead>
-                    <tr>
-                      <th style={thStyle}>Rank</th>
-                      <th style={{ ...thStyle, textAlign: "left" }}>Player</th>
-                      <th style={thStyle}>Points</th>
-                      <th style={thStyle}>Bid</th>
-                      <th style={thStyle}>Actual</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row, index) => (
-                      <tr key={row.id}>
-                        <td style={tdStyle}>{index + 1}</td>
-                        <td style={{ ...tdStyle, textAlign: "left" }}>{row.name}</td>
-                        <td style={tdStyle}>
-                          {row.points != null ? row.points.toFixed(1) : "—"}
-                        </td>
-                        <td style={tdStyle}>{row.bid ?? "—"}</td>
-                        <td style={tdStyle}>{row.actual ?? "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            );
-          })}
-
-          {standings.length > 0 && (
-            <div style={{ marginTop: 18 }}>
-              <h4 style={{ margin: "0 0 8px" }}>Final Totals</h4>
-              <table style={tableStyle}>
-                <thead>
-                  <tr>
-                    <th style={thStyle}>Rank</th>
-                    <th style={{ ...thStyle, textAlign: "left" }}>Player</th>
-                    <th style={thStyle}>Points</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {standings.map((player, index) => (
-                    <tr key={player.id}>
-                      <td style={tdStyle}>{history.settlement.winnerIds?.includes(player.id) ? 1 : index + 1}</td>
-                      <td style={{ ...tdStyle, textAlign: "left" }}>{player.name}</td>
-                      <td style={tdStyle}>{player.total.toFixed(1)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </>
-      )}
-      {history?.ledger && !loading && <>
-        <p>{history.ledger.game.mode === "online" ? "Online" : "In person"} · {history.ledger.game.settlementConfig.weights.join(" / ")} × {history.ledger.game.settlementConfig.stake}</p>
-        <GameTotals summary={history.ledger.summary} />
-        <PaymentReceipts game={history.ledger.game} />
-      </>}
-    </Card>
-  );
+export default function GameHistory({ game, revision, open, onToggle }) {
+  return <div id="game-history" className="ledger-archive">
+    <button aria-expanded={open} onClick={onToggle}>
+      {game.mode === "online" ? "Game history" : open ? "Hide Game History" : "View Game History"}
+      <span aria-hidden="true">{open ? "−" : "＋"}</span>
+    </button>
+    {open && <HistoryBrowser path={ledgerPath(game.seriesId) + "/history"} revision={revision} />}
+  </div>;
 }

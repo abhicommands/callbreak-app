@@ -1,0 +1,90 @@
+import React, { useEffect, useRef, useState } from "react";
+import { ledgerPath, request } from "../../../api.js";
+
+const suits = {
+  S: ["♠", "spades"], H: ["♥", "hearts"], C: ["♣", "clubs"], D: ["♦", "diamonds"],
+};
+
+function TrickCard({ trick, seat, player }) {
+  const index = trick.plays.findIndex((play) => play.seat === seat);
+  const play = trick.plays[index];
+  const [pip, suit] = suits[play.card[0]];
+  const rank = play.card.slice(1);
+  const winner = trick.winner === seat;
+  const caller = play.name || player.name;
+  const description = [caller, rank + " of " + suit, index === 0 && "lead", winner && "winner"].filter(Boolean).join(", ");
+  return <td aria-label={description} title={description}>
+    <span className="record-card" data-won={winner || undefined} data-led={index === 0 || undefined}
+      data-red={["H", "D"].includes(play.card[0]) || undefined}>
+      {rank}<span>{pip}</span>
+    </span>
+    {caller !== player.name && <small>{caller}</small>}
+  </td>;
+}
+
+function LogViewer({ logs, number, onClose }) {
+  const [index, setIndex] = useState(logs.length - 1);
+  const dialog = useRef(null);
+  const deal = logs[index];
+  useEffect(() => {
+    const element = dialog.current;
+    element.showModal();
+    return () => element.close();
+  }, []);
+
+  return <dialog ref={dialog} aria-label={"Game " + number + " log"} className="game-log"
+    onCancel={onClose}>
+    <header>
+      <strong>Game {number} · Game Log</strong>
+      <button type="button" aria-label="Close game log" onClick={onClose}>×</button>
+    </header>
+    <nav aria-label="Log rounds">
+      <button type="button" aria-label="Previous round" disabled={!index} onClick={() => setIndex(index - 1)}>‹</button>
+      <h3 aria-live="polite">Round {deal.round}</h3>
+      <button type="button" aria-label="Next round" disabled={index === logs.length - 1} onClick={() => setIndex(index + 1)}>›</button>
+    </nav>
+    <div className="log-scroll" key={index} tabIndex={0} role="region" aria-label="Cards by trick">
+      <table aria-label={"Round " + deal.round + " cards"}>
+        <thead><tr><th scope="col">Trick</th>
+          {deal.tricks.map((_, i) => <th key={i} scope="col">{i + 1}</th>)}
+        </tr></thead>
+        <tbody>
+          {deal.players.map((player, seat) => <tr key={player.id}>
+            <th scope="row">{player.name}</th>
+            {deal.tricks.map((trick, i) => <TrickCard key={i} trick={trick} seat={seat} player={player} />)}
+          </tr>)}
+        </tbody>
+      </table>
+    </div>
+    <footer><span>Winning card</span><span>Opening card</span></footer>
+  </dialog>;
+}
+
+export default function GameLog({ record, currentGame }) {
+  const [opened, setOpened] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const { seriesId, gameId, displayNumber, gameIndex } = record ?? currentGame;
+  const hasLog = record ? record.logs?.length : Object.values(currentGame.roundData).some((deal) => deal.status === "PLAYED");
+  if (!hasLog) return null;
+
+  async function viewLog() {
+    setLoading(true);
+    setMessage("");
+    try {
+      const { logs } = record ?? await request(ledgerPath(seriesId) + "/history/" + gameId);
+      if (logs?.length) setOpened(logs);
+      else setMessage("Card history isn’t available for this game.");
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return <>
+    <button className="ledger-primary" disabled={loading} onClick={viewLog}>Game Log</button>
+    {message && <p role="status">{message}</p>}
+    {opened && <LogViewer logs={opened} number={displayNumber ?? gameIndex} onClose={() => setOpened(null)} />}
+  </>;
+}

@@ -49,7 +49,7 @@ export default function RoundCard({
 
   const statusColor = useMemo(() => {
     if (roundData.status === "AUTO_AWARDED") return "var(--action)";
-    if (roundData.status === "PLAYED") return "#2563eb";
+    if (roundData.status === "PLAYED") return "var(--link)";
     if (roundData.status === "BIDS_SET") return "var(--ink)";
     return "var(--muted)";
   }, [roundData.status]);
@@ -128,7 +128,7 @@ export default function RoundCard({
 
       {highBidActive && (
         <div style={{ marginTop: 12 }}>
-          <HighBidPanel pool={pool}
+          <HighBidPanel pool={pool} displayNumber={highBid.displayNumber}
             round={roundNumber}
             bidderIds={highBid.bidderIds || []}
             players={players}

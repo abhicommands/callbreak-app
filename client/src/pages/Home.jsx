@@ -81,7 +81,7 @@ export default function Home() {
     setBusy(true);
     setErr("");
     try {
-      if (!backupFile || backupFile.size >= 4 * 1024 * 1024) throw new Error("Select a ledger backup under 4 MiB.");
+      if (!backupFile || backupFile.size >= 8 * 1024 * 1024) throw new Error("Select a ledger backup under 8 MiB.");
       await submit(JSON.parse(await backupFile.text()), "restore");
     } catch (error) {
       setErr(error.message || "Restore failed.");
@@ -103,7 +103,7 @@ export default function Home() {
 
       <section style={card}>
         <h2>Create Ledger</h2>
-        <p>Reuse the ledger link for future games. Paid-up ledgers expire after seven inactive days.</p>
+        <p>Keep one link for in-person and online games. The first player owns the ledger. Use distinct names and share the link only with your group.</p>
 
         <label htmlFor="series-name" style={label}>Ledger name</label>
         <input
@@ -240,7 +240,7 @@ export default function Home() {
 
       <section style={card}>
         <h2>Restore Ledger</h2>
-        <p>Upload a ledger export to restore its scores, balances, and history under a new viewer link.</p>
+        <p>Upload a ledger export to restore its scores, balances, and history under a new ledger link.</p>
         <form onSubmit={onRestore} className="ledger-actions">
           <input aria-label="Ledger backup" type="file" accept=".json,application/json" required
             onChange={(event) => setBackupFile(event.target.files[0])} />

@@ -3,6 +3,7 @@ import { Card, inputStyle, btnStyle, lightBtnStyle } from "./ui.js";
 
 export default function HighBidPanel({
   round,
+  displayNumber,
   pool,
   bidderIds = [],
   players = [],
@@ -28,7 +29,7 @@ export default function HighBidPanel({
     <Card accent="#f59e0b" bg="var(--warning-surface)">
       <h3 style={{ marginTop: 0 }}>Side Game (High Bid)</h3>
       <div>
-        Triggered in Round <b>{round}</b>
+        {displayNumber && <b>Game {displayNumber} · </b>}Called in Round {round}
       </div>
 
       <div
@@ -40,8 +41,8 @@ export default function HighBidPanel({
           flexWrap: "wrap",
         }}
       >
-        <label>High-bidder</label>
-        <select
+        <label htmlFor={"bidder-" + round}>High-bidder</label>
+        <select id={"bidder-" + round}
           value={selectedBidder}
           onChange={(event) => setSelectedBidder(event.target.value)}
           style={{ ...inputStyle, width: 200 }}
@@ -56,8 +57,8 @@ export default function HighBidPanel({
         </select>
 
         {pool != null ? <strong>Side payout · {pool} total</strong> : <>
-        <label style={{ marginLeft: 8 }}>Stake / loser</label>
-        <input
+        <label htmlFor={"stake-" + round} style={{ marginLeft: 8 }}>Stake / loser</label>
+        <input id={"stake-" + round}
           inputMode="decimal"
           value={stakeText}
           onChange={(event) => setStakeText(event.target.value)}

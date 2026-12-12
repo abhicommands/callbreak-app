@@ -1,0 +1,13 @@
+{
+  "name": "Callbreak Ledger",
+  "short_name": "Callbreak",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#061f1d",
+  "background_color": "#061f1d",
+  "icons": [
+    { "src": "/mark.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

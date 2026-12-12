@@ -4,11 +4,11 @@ import { localWorker } from "../local-worker.js";
 test("mobile editor and independent viewer follow the same ledger", async ({ browser }) => {
   test.setTimeout(120_000);
   const worker = await localWorker();
+  const phone = browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7";
+  const editorContext = await browser.newContext(devices[phone]);
+  const viewerContext = await browser.newContext(devices[phone]);
   try {
     await worker.start();
-    const phone = browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7";
-    const editorContext = await browser.newContext(devices[phone]);
-    const viewerContext = await browser.newContext(devices[phone]);
     const editor = await editorContext.newPage();
     const viewer = await viewerContext.newPage();
     await editor.goto(`${worker.origin}/ledger`);
@@ -16,7 +16,8 @@ test("mobile editor and independent viewer follow the same ledger", async ({ bro
     await editor.getByLabel(/Auto-award rounds/).check();
     await editor.getByRole("button", { name: "Create Ledger" }).click();
     await expect(editor.getByText("Live sync: Online")).toBeVisible();
-    await expect(editor.getByText(/Expires .+ if paid up and inactive/)).toBeVisible();
+    await expect(editor.getByText(/Anyone with this link can claim a registered name, including the owner/)).toBeVisible();
+    await editor.getByText("Backup access", { exact: true }).click();
     const shareLink = editor.url();
     expect(shareLink).toMatch(/\/ledger\/[a-f0-9]{32}$/);
     const recovery = await editor.getByLabel("Recovery code", { exact: true }).inputValue();
@@ -127,7 +128,7 @@ test("mobile editor and independent viewer follow the same ledger", async ({ bro
     await expect(settlement.getByRole("row").filter({ hasText: "Player 3" }).getByRole("cell").first()).toHaveText("1");
     await expect(settlement.getByRole("row").filter({ hasText: "Player 4" }).getByRole("cell").first()).toHaveText("1");
     await editor.getByRole("button", { name: "Start Next Game (carry payouts)" }).click();
-    await expect(viewer.getByText("Game 2", { exact: true })).toBeVisible();
+    await expect(viewer.getByText("Game 4", { exact: true })).toBeVisible();
     expect(viewer.url()).toBe(shareLink);
     expect(editor.url()).toBe(shareLink);
 
@@ -141,27 +142,28 @@ test("mobile editor and independent viewer follow the same ledger", async ({ bro
     await worker.start();
     await expect(viewer.getByText("Live sync: Online")).toBeVisible({ timeout: 18_000 });
     await viewer.reload();
-    await expect(viewer.getByText("Game 2", { exact: true })).toBeVisible();
+    await expect(viewer.getByText("Game 4", { exact: true })).toBeVisible();
 
     const copy = await viewerContext.newPage();
     await copy.goto(`${worker.origin}/ledger`);
     await copy.getByLabel("Ledger backup").setInputFiles(backupPath);
     await copy.getByRole("button", { name: "Restore Backup" }).click();
-    await expect(copy.getByText("Game 2", { exact: true })).toBeVisible();
+    await expect(copy.getByText("Game 4", { exact: true })).toBeVisible();
     expect(copy.url()).not.toBe(shareLink);
     await copy.getByRole("button", { name: "View Game History" }).click();
     await expect(copy.getByRole("heading", { name: "Final Totals" })).toBeVisible();
   } finally {
+    await Promise.all([editorContext.close(), viewerContext.close()]);
     await worker.dispose();
   }
 });
 
 test("an editor must review live changes before resubmitting a stale draft", async ({ browser }) => {
   const worker = await localWorker();
+  const first = await browser.newPage();
+  const second = await browser.newPage();
   try {
     await worker.start();
-    const first = await browser.newPage();
-    const second = await browser.newPage();
     await first.goto(`${worker.origin}/ledger`);
     await first.getByLabel(/Auto-award rounds/).check();
     await first.getByRole("button", { name: "Create Ledger" }).click();
@@ -200,6 +202,7 @@ test("an editor must review live changes before resubmitting a stale draft", asy
     await openSideGame();
     await expect(pool).toBeVisible();
   } finally {
+    await Promise.all([first.close(), second.close()]);
     await worker.dispose();
   }
 });
@@ -242,7 +245,7 @@ test("the regular ledger handles payments and the next game, and old bookmarks s
     await expect(page.getByText("10 / 20 / 30 × 1")).toBeVisible();
     await page.getByRole("link", { name: "Open ledger" }).tap();
     await expect(page.getByRole("heading", { name: "Online Callbreak Ledger" })).toBeVisible();
-    await page.getByText("Game history", { exact: true }).tap();
+    await page.getByRole("button", { name: "Game history", exact: true }).tap();
     await page.getByLabel("Past game").selectOption("1");
     await page.getByText("Payment receipts (1)", { exact: true }).tap();
     await expect(page.getByText("Player 2 pays Player 1")).toBeVisible();

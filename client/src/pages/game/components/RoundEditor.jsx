@@ -84,7 +84,7 @@ export default function RoundEditor({
       stakeText={stake}
       onStakeTextChange={setStake}
       onResolveHighBid={(bidderWon) => save("resolve-highbid", {
-        bidderId: selectedBidder, bidderWon, stake: Number(stake),
+        bidderId: selectedBidder, bidderWon, ...(highBid.bid == null && { stake: Number(stake) }),
       })}
       onCancelHighBid={() => save("cancel-highbid", {})}
       onBidInput={setBidInput}

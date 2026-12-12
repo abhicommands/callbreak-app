@@ -3,7 +3,7 @@ import CopyLinkButton from "../../../CopyLinkButton.jsx";
 import { ledgerPath, randomHex, recoveryStorageKey, request } from "../../../api.js";
 import { Card, btnStyle, inputStyle, lightBtnStyle } from "./ui.js";
 
-export default function LedgerAccess({ seriesId, revision, editorKey, expiresAt, onEditor, onSnapshot }) {
+export default function LedgerAccess({ seriesId, revision, editorKey, expiresAt, onEditor, onSnapshot, online }) {
   const [recoveryCode, setRecoveryCode] = useState(() => sessionStorage.getItem(recoveryStorageKey(seriesId)));
   const [secret, setSecret] = useState("");
   const [recovering, setRecovering] = useState(false);
@@ -50,8 +50,8 @@ export default function LedgerAccess({ seriesId, revision, editorKey, expiresAt,
         recoveryAttempt.current = null;
       } else {
         const token = secret.trim();
-        await request(`${ledgerPath(seriesId)}/editor`, { token });
-        onEditor(token);
+        const access = await request(`${ledgerPath(seriesId)}/editor`, { token });
+        onEditor(token, access.hostId);
       }
       setSecret("");
       setRecovering(false);
@@ -71,7 +71,7 @@ export default function LedgerAccess({ seriesId, revision, editorKey, expiresAt,
   return (
     <Card>
       <div className="ledger-actions">
-        <CopyLinkButton url={shareUrl} style={lightBtnStyle}>Copy Viewer Link</CopyLinkButton>
+        <CopyLinkButton url={shareUrl} style={lightBtnStyle}>Copy ledger link</CopyLinkButton>
         {editorKey && (
           <button style={lightBtnStyle} disabled={busy} onClick={exportLedger}>Export Ledger</button>
         )}
@@ -79,11 +79,12 @@ export default function LedgerAccess({ seriesId, revision, editorKey, expiresAt,
       {editorKey && (
         <p>{expiresAt
           ? `Expires ${new Date(expiresAt).toLocaleString()} if paid up and inactive. Unpaid balances are retained.`
-          : "Outstanding balances are retained."}</p>
+          : "Share only with your group. Anyone with this link can claim a registered name, including the owner."}</p>
       )}
       {editorKey && recoveryCode && (
-        <div className="ledger-recovery">
-          <p>Save this recovery code privately. It lets you replace the editor code if you lose access.</p>
+        <details className="ledger-recovery">
+          <summary>Backup access</summary>
+          <p>Keep this optional recovery code private.</p>
           <label>
             Recovery code
             <input style={inputStyle} value={recoveryCode} readOnly autoComplete="off" />
@@ -92,9 +93,9 @@ export default function LedgerAccess({ seriesId, revision, editorKey, expiresAt,
             sessionStorage.removeItem(recoveryStorageKey(seriesId));
             setRecoveryCode(null);
           }}>I Saved the Recovery Code</button>
-        </div>
+        </details>
       )}
-      {editorKey ? (
+      {!online && (editorKey ? (
         <details className="ledger-recovery">
           <summary>Editor Access</summary>
           <label>
@@ -123,7 +124,7 @@ export default function LedgerAccess({ seriesId, revision, editorKey, expiresAt,
             </div>
           </form>
         </details>
-      )}
+      ))}
       {status && <p role="status">{status}</p>}
     </Card>
   );

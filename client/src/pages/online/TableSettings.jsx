@@ -25,6 +25,15 @@ export function SettingsFields({ settings = {}, online = true }) {
           <label>Minimum total bid<input name="minimumBid" type="number" inputMode="numeric"
             defaultValue={settings.minimumBid ?? DEFAULT_MINIMUM_BID} min={4} max={13} required /></label>
         </div>
+        {online && <div className="setting-fields">
+          <label>Opponent cards<select name="showBacks" defaultValue={String(settings.showBacks ?? true)}>
+            <option value="true">Show backs</option><option value="false">Hidden</option>
+          </select></label>
+          <label>Bot pace<select name="botDelayMs" defaultValue={settings.botDelayMs ?? 650}>
+            <option value="100">Quick · 0.1s</option><option value="650">Standard · 0.65s</option>
+            <option value="1500">Relaxed · 1.5s</option>
+          </select></label>
+        </div>}
         {online && <p className="online-muted">Use 0 for an untimed turn. On timeout, the table makes a legal move.</p>}
       </fieldset>
       <fieldset className="table-settings">
@@ -44,6 +53,7 @@ export function SettingsFields({ settings = {}, online = true }) {
           <label>Stake multiplier<input name="stake" type="number" inputMode="decimal"
             defaultValue={settings.stake ?? 1} min="0.001" max={10000} step="0.001" required /></label>
         </div>
+        <p className="online-muted">An 8+ call plays for the sum of all three payouts × stake. A 10+ call doubles the pool.</p>
       </fieldset>
     </>
   );

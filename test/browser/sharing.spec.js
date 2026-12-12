@@ -17,15 +17,16 @@ test("copy buttons confirm in place and provide a manual fallback", async ({ pag
       await page.goto(worker.origin + (online ? "/play" : "/ledger"));
       if (online) await page.getByLabel("Your name").fill("Host");
       await page.getByRole("button", { name: online ? "Create online table" : "Create Ledger" }).click();
-      const button = page.getByRole("button", { name: online ? "Copy invite link" : "Copy Viewer Link" });
+      const button = page.getByRole("button", { name: online ? "Copy invite link" : "Copy ledger link" });
       await button.click();
       await expect(page.getByRole("button", { name: "Copied!", exact: true })).toBeVisible();
-      expect(await page.evaluate(() => window.copiedLink)).toBe(page.url());
+      const ledgerLink = page.url().replace("/play/", "/ledger/");
+      expect(await page.evaluate(() => window.copiedLink)).toBe(ledgerLink);
       await expect(button).toBeVisible();
       await page.evaluate(() => { window.blockCopy = true; });
       await button.click();
       await expect(page.getByRole("button", { name: "Copy manually" })).toBeVisible();
-      await expect(page.getByLabel(online ? "Invite link" : "Link to copy", { exact: true })).toHaveValue(page.url());
+      await expect(page.getByLabel(online ? "Invite link" : "Link to copy", { exact: true })).toHaveValue(ledgerLink);
     }
   } finally {
     await worker.dispose();

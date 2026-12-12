@@ -53,12 +53,12 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     await expect(host.getByLabel("2nd place")).toHaveValue("10");
     await host.getByRole("button", { name: "Create online table" }).tap();
     const invite = await host.getByLabel("Invite link", { exact: true }).inputValue();
-    expect(invite).toMatch(/\/play\/[a-f0-9]{32}$/);
+    expect(invite).toMatch(/\/ledger\/[a-f0-9]{32}$/);
     await expect(host.getByText("10 / 20 / 30 × 1")).toBeVisible();
     await expect(host.getByRole("button", { name: "Start game" })).toBeDisabled();
     for (const [index, guest] of [first, second, third].entries()) {
-      await guest.goto(index === 0 ? invite.replace("/play/", "/group/") : invite);
-      await expect(guest).toHaveURL(invite);
+      await guest.goto(index === 0 ? invite.replace("/ledger/", "/group/") : invite);
+      await expect(guest).toHaveURL(invite.replace("/ledger/", "/play/"));
       await guest.getByLabel("Your name").fill(`Guest ${index + 1}`);
       await guest.getByRole("button", { name: "Join table" }).tap();
       await expect(guest.getByText("You · Online")).toBeVisible();
@@ -88,7 +88,7 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     const original = await Promise.all(pages.map(labels));
     expect(new Set(original.flat()).size).toBe(52);
     const displayOrder = ["Spades", "Hearts", "Clubs", "Diamonds"].flatMap((suit) =>
-      ["2", "3", "4", "5", "6", "7", "8", "9", "10", "Jack", "Queen", "King", "Ace"].map((rank) => `${rank} of ${suit}`));
+      ["2", "3", "4", "5", "6", "7", "8", "9", "10", "Jack", "Queen", "King", "Ace"].reverse().map((rank) => `${rank} of ${suit}`));
     for (const hand of original) expect(hand).toEqual(displayOrder.filter((card) => hand.includes(card)));
     for (const page of pages) {
       const dealer = await table(page).locator("[data-seat]").filter({ has: page.locator('[aria-label="Dealer"]') })
@@ -122,6 +122,7 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     const reconnected = await contexts[3].newPage();
     pages[3] = reconnected;
     await reconnected.goto(invite);
+    await reconnected.getByRole("link", { name: "Resume online game" }).tap();
     await expect(hand(reconnected).getByText("13 cards")).toBeVisible();
     expect(await labels(reconnected)).toEqual(original[3]);
     await expect(table(reconnected).locator('[data-seat="south"]')).toContainText("You");
@@ -230,17 +231,16 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     await expect(first.getByText("This table has ended.", { exact: false })).toBeVisible();
     await expect(ledger.getByText("Start a new game", { exact: true })).toBeVisible();
   } finally {
-    await Promise.all(contexts.map((context) => context.close()));
-    await worker.dispose();
+    await Promise.all([worker.dispose(), ...contexts.map((context) => context.close())]);
   }
 });
 
 test("an online ledger backup displays archived scores and the carried balance", async ({ browser }) => {
   const worker = await localWorker();
+  const phone = devices[browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7"];
+  const page = await browser.newPage(phone);
   try {
     await worker.start();
-    const phone = devices[browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7"];
-    const page = await browser.newPage(phone);
     const hex = (bytes) => randomBytes(bytes).toString("hex");
     const id = hex(16);
     const names = ["Maya", "Kiran", "Ravi", "Nina"];
@@ -264,7 +264,7 @@ test("an online ledger backup displays archived scores and the carried balance",
     await page.goto(`${worker.origin}/ledger/${id}`);
     await expect(page.getByRole("heading", { name: "Game 2 · Friday" })).toBeVisible();
     await expect(page.getByRole("row", { name: "Maya 30" })).toBeVisible();
-    await page.getByText("Game history", { exact: true }).tap();
+    await page.getByRole("button", { name: "Game history", exact: true }).tap();
     await page.getByLabel("Past game").selectOption("1");
     await expect(page.getByRole("heading", { name: "Game 1 · Friday" })).toBeVisible();
     const deal = page.getByText("Deal 1 scores", { exact: true });
@@ -273,6 +273,7 @@ test("an online ledger backup displays archived scores and the carried balance",
     await expect(results.getByText("Dealer · Maya")).toBeVisible();
     await expect(results.getByRole("row", { name: "Maya 3 4 3.1" })).toBeVisible();
   } finally {
+    await page.close();
     await worker.dispose();
   }
 });
