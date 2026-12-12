@@ -50,7 +50,7 @@ test("the Worker authorizes, commits, broadcasts, restores, and survives a resta
   const setupKey = randomUUID();
   const initial = await request("setup", { token: editor, key: setupKey, body: setup });
   assert.equal(initial.status, 201);
-  assert.ok(initial.data.view.expiresAt > Date.now() + 86_390_000);
+  assert.equal(initial.data.view.expiresAt, null);
   revision = initial.data.view.revision;
   assert.equal((await request("setup", { token: editor, key: setupKey, body: setup })).data.replayed, true);
 
@@ -205,7 +205,7 @@ test("the Worker authorizes, commits, broadcasts, restores, and survives a resta
   assert.deepEqual((await request("history/1")).data, settledHistory);
   assert.equal((await request("command", { token: newEditor, key: nextKey, body: nextBody })).data.replayed, true);
   const restored = (await request("snapshot", { seriesId: restoredId })).data;
-  assert.ok(restored.expiresAt >= recovered.data.view.expiresAt);
+  assert.equal(restored.expiresAt, null);
   assert.deepEqual(restored, {
     ...recovered.data.view,
     expiresAt: restored.expiresAt,

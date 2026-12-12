@@ -1,6 +1,6 @@
 const SUITS = ["S", "H", "C", "D"];
 const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
-const DECK = SUITS.flatMap((suit) => RANKS.map((rank) => suit + rank));
+const DECK = SUITS.flatMap((suit) => RANKS.toReversed().map((rank) => suit + rank));
 
 export const TRICK_SWEEP_MS = 1000;
 export const FINAL_TRICK_MS = 3200;

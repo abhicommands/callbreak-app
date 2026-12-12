@@ -1,3 +1,4 @@
+import { beginSide, dealLog, finishSide, highBidTransfers, historyEntries, scoreSide, sideHistory, upgradeHistory } from "./gameRecords.js";
 import { assert } from "../utils/errors.js";
 import {
   allRoundsResolved,
@@ -14,6 +15,8 @@ import {
   validAmount,
 } from "../utils/gameLogic.js";
 import { DEFAULT_MINIMUM_BID, tableSettings, validMinimumBid } from "./tableSettings.js";
+
+export { historyEntries, upgradeHistory };
 
 export function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -59,12 +62,20 @@ function requireName(value) {
   return value.trim();
 }
 
+function uniqueNames(players) {
+  assert(new Set(players.map(player => player.name)).size === players.length, 400, "Each registered player needs a different name.");
+}
+
 function newGame(seriesId, gameIndex, source, dealerId, at) {
   const game = {
     seriesId,
     ...(source.rulesVersion === 2 && { rulesVersion: 2, minimumBid: source.minimumBid, pace: source.pace }),
     gameIndex,
     gameId: String(gameIndex),
+    displayNumber: source.displayNumber ? source.displayNumber + source.sideGames.length + 1 : 1,
+    sideGames: [],
+    practice: Boolean(source.practice || source.players.some(player => player.bot)),
+    ...(source.tableOptions && { tableOptions: source.tableOptions }),
     name: source.name,
     rounds: 5,
     createdAt: at,
@@ -85,7 +96,7 @@ function newGame(seriesId, gameIndex, source, dealerId, at) {
   return game;
 }
 
-export function createGame(seriesId, input, at) {
+export function createGame(seriesId, input, at, restoring = false) {
   const { name, players, weights, stake = 1, startDealerIndex = 0, autoAwardEnabled = true, mode,
     minimumBid = DEFAULT_MINIMUM_BID } = input;
   assert(Array.isArray(players) && players.length === 4, 400, "Provide exactly 4 players.");
@@ -98,13 +109,24 @@ export function createGame(seriesId, input, at) {
   assert(validMinimumBid(minimumBid), 400, "Invalid minimum bid.");
 
   let pace;
+  let tableOptions;
   if (input.pace !== undefined) {
     assert(isRecord(input.pace), 400, "Invalid game pace.");
-    const { bidSeconds, playSeconds } = tableSettings(input.pace);
+    const { bidSeconds, playSeconds, showBacks, botDelayMs } = tableSettings(input.pace);
+    tableOptions = { showBacks, botDelayMs };
     pace = { bidSeconds, playSeconds };
   }
   const roster = players.map((player, index) => ({ id: String(index + 1), name: requireName(player) }));
+  if (!restoring) uniqueNames(roster);
+  if (input.botIds !== undefined) {
+    assert(mode === "online" && Array.isArray(input.botIds) && input.botIds.length <= 3 &&
+      input.botIds.every(id => roster.some(player => player.id === id)), 400, "Invalid bot seats.");
+    for (const player of roster) if (input.botIds.includes(player.id)) player.bot = true;
+  }
+  assert(input.practice === undefined || (mode === "online" && typeof input.practice === "boolean"), 400, "Invalid practice setting.");
   return newGame(seriesId, 1, {
+    practice: input.practice,
+    tableOptions,
     name: requireName(name),
     players: roster,
     inactivePlayers: [],
@@ -118,16 +140,21 @@ export function createGame(seriesId, input, at) {
   }, roster[startDealerIndex].id, at);
 }
 
-function onlineRoster(game, players) {
+function onlineRoster(game, players, restoring = false) {
   assert(Array.isArray(players) && players.length === 4 && players.every((player) =>
     isRecord(player) && typeof player.id === "string" && /^[1-9][0-9]{0,8}$/.test(player.id)),
   400, "Provide four online players.");
   const known = new Map([...game.players, ...game.inactivePlayers].map((player) => [player.id, player]));
   const balanceUnits = { ...game.balanceUnits };
-  const roster = players.map(({ id, name }) => {
+  const roster = players.map(({ id, name, bot }) => {
     const cleanName = requireName(name);
     assert(!known.has(id) || known.get(id).name === cleanName, 400, "A saved player cannot be renamed.");
-    const player = { id, name: cleanName };
+    assert(bot === undefined || typeof bot === "boolean", 400, "Invalid bot setting.");
+    assert(!bot || !known.has(id) || known.get(id).bot, 400, "A human player cannot become a bot.");
+    if (!restoring && !known.has(id)) {
+      assert(![...known.values()].some(player => player.name === cleanName), 400, "Each registered player needs a different name.");
+    }
+    const player = { id, name: cleanName, ...((bot || known.get(id)?.bot) && { bot: true }) };
     known.set(id, player);
     balanceUnits[id] ??= 0;
     return player;
@@ -137,19 +164,15 @@ function onlineRoster(game, players) {
   return { players: roster, inactivePlayers: [...known.values()].filter(({ id }) => !ids.has(id)), balanceUnits };
 }
 
-function prepareOnlineRound(game, round, players, bids, dealerId) {
+function prepareOnlineRound(game, round, players, bids, dealerId, restoring) {
   const completed = Object.values(game.roundData).filter(({ status }) => status === "PLAYED").length;
   assert(game.mode === "online" && round === completed + 1,
     409, "Save online rounds in order.");
   validateRound(game, round);
-  const roster = onlineRoster(game, players);
+  const roster = onlineRoster(game, players, restoring);
+  assert(game.practice || !roster.players.some(player => player.bot), 409, "Bots can only play practice games.");
   const dealerSeat = game.players.findIndex(({ id }) => id === game.roundInfo[round].dealerId);
   assert(dealerSeat !== -1, 409, "No dealer for this round.");
-  const changed = game.players.some(({ id }, index) => dealerId === undefined
-    ? id !== roster.players[index].id : !roster.players.some(player => player.id === id));
-  if (round > 1 && changed) {
-    game.rosterChanged = true;
-  }
   Object.assign(game, roster);
   const dealer = dealerId ?? roster.players[dealerSeat].id;
   assert(roster.players.some(player => player.id === dealer), 400, "Choose a seated dealer.");
@@ -161,9 +184,9 @@ function prepareOnlineRound(game, round, players, bids, dealerId) {
     400, `Bids must total at least ${minimum}.`);
 }
 
-function recordOnlineBids(game, { round, players, bids, dealerId }, at) {
+function recordOnlineBids(game, { round, players, bids, dealerId }, at, restoring) {
   assert(!game.roundData[round], 409, "Bids are already locked.");
-  prepareOnlineRound(game, round, players, bids, dealerId);
+  prepareOnlineRound(game, round, players, bids, dealerId, restoring);
   saveRegularBids(game, round, bids, at);
 }
 
@@ -180,13 +203,14 @@ function recordOnlineHighBid(game, { round, bidderId, won, remaining }, at) {
   applyHighBidOutcome(game, { round, bidderId, bidderWon: result }, at);
 }
 
-function startOnlineSide(game, { round, players, bids, bidderId, dealerId }, at) {
+function startOnlineSide(game, { round, players, bids, bidderId, dealerId }, at, restoring) {
   assert(!game.onlineSide && !game.roundData[round], 409, "Finish the active deal first.");
-  prepareOnlineRound(game, round, players, bids, dealerId);
+  prepareOnlineRound(game, round, players, bids, dealerId, restoring);
   const order = game.roundInfo[round].bidderOrder;
   const firstHighest = highestBidder(order, (id) => bids[id]);
   assert(firstHighest && firstHighest === bidderId, 400, "Choose the first highest bidder for the side game.");
-  game.onlineSide = { round, bidderId, bid: bids[bidderId], outcome: null };
+  const { displayNumber } = beginSide(game, round, bidderId, bids, at);
+  game.onlineSide = { round, bidderId, bid: bids[bidderId], outcome: null, displayNumber };
   pushRoundEvent(game, round, { type: "HIGH_BID_TRIGGERED", bids, bidderIds: [bidderId], dealerId: bidderId }, at);
 }
 
@@ -201,16 +225,30 @@ function scoreOnlineSide(game, { round, won, remaining }, at) {
   side.outcome = bidderWon ? "WIN" : "LOSS";
 }
 
-function closeOnlineSide(game, { round, canceled }, at) {
+function closeOnlineSide(game, { round, canceled, tricks }, at) {
   const side = game.onlineSide;
   assert(side?.round === round && (canceled === true || side.outcome !== null), 409, "Finish the side game first.");
   if (canceled === true && !side.outcome) pushRoundEvent(game, round, { type: "HIGH_BID_CANCELED", dealerId: side.bidderId }, at);
+  const record = game.sideGames.at(-1);
+  if (tricks !== undefined) {
+    const caller = record.players.findIndex(player => player.id === side.bidderId);
+    const log = dealLog(1, record.players, tricks, caller);
+    assert((log.wins[caller] >= side.bid ? "WIN" : "LOSS") === side.outcome, 400, "Trick log disagrees with the caller result.");
+    record.log = log;
+  }
+  finishSide(record, at);
   delete game.onlineSide;
 }
 
-function recordOnlineRound(game, { round, players, bids, actuals, dealerId }, at) {
+function recordOnlineRound(game, { round, players, bids, actuals, dealerId, tricks }, at, restoring) {
   const locked = game.roundData[round];
-  prepareOnlineRound(game, round, players, bids, dealerId);
+  // Only the four identities credited for regular deals affect eligibility.
+  // A separate high call may have used a different bench player.
+  const firstBids = game.roundData[1]?.bids;
+  prepareOnlineRound(game, round, players, bids, dealerId, restoring);
+  if (round > 1 && firstBids && game.players.some(player => !Object.hasOwn(firstBids, player.id))) {
+    game.rosterChanged = true;
+  }
   if (locked) {
     assert(locked.status === "BIDS_SET" && game.players.every(({ id }) => locked.bids[id] === bids[id]),
       409, "These bids do not match the locked deal.");
@@ -221,6 +259,10 @@ function recordOnlineRound(game, { round, players, bids, actuals, dealerId }, at
   } else {
     // Earlier backups saved only completed deals.
     game.roundData[round] = { bids, actuals: {}, points: {}, status: "BIDS_SET" };
+  }
+  if (tricks !== undefined) {
+    const leader = game.players.findIndex(player => player.id === game.roundInfo[round].bidderOrder[0]);
+    (game.logs ??= []).push(dealLog(round, game.players, tricks, leader, actuals));
   }
   saveActuals(game, round, actuals, at);
   if (round === game.rounds) {
@@ -262,6 +304,7 @@ function setBids(game, { round, bids }, at) {
     game.highBid = game.rulesVersion === 2
       ? { active: true, round, bidderIds: [caller], bid: bids[caller] }
       : { active: true, round, bidderIds };
+    game.highBid.displayNumber = beginSide(game, round, caller, bids, at).displayNumber;
     pushRoundEvent(game, round, { type: "HIGH_BID_TRIGGERED", bids, bidderIds }, at);
   } else if (game.settings.autoAwardEnabled && round < game.rounds &&
     Object.values(bids).reduce((sum, value) => sum + value, 0) < 10) {
@@ -305,24 +348,25 @@ function closeHighBid(game, payload, at, canceled) {
     assert(game.highBid.bidderIds.includes(bidderId), 400, "Select a player who bid 8 or more.");
     applyHighBidOutcome(game, { ...payload, bid: game.highBid.bid }, at);
   }
+  finishSide(game.sideGames.at(-1), at);
   game.highBid = null;
-}
-
-function highBidTransfers({ bidderId, stake, outcome, opponentIds, shares }) {
-  return opponentIds.map((opponent, index) => {
-    const units = shares?.[index] ?? Math.round(stake * 1_000_000);
-    return outcome === "WIN" ? [opponent, bidderId, units] : [bidderId, opponent, units];
-  });
 }
 
 function applyHighBidOutcome(game, { round, bidderId, bidderWon, stake = game.settlementConfig.stake, bid }, at) {
   assert(typeof bidderWon === "boolean", 400, "Choose whether the bidder won.");
   assert(validAmount(stake, 0.001), 400, "Stake must be positive, up to 10000 with up to 3 decimal places.");
   const payout = bid === undefined ? null : sideGamePayout(game.settlementConfig, bid);
-  const event = { type: "HIGH_BID_RESOLVED", bidderId, stake, outcome: bidderWon ? "WIN" : "LOSS",
+  const event = { type: "HIGH_BID_RESOLVED", bidderId, stake: payout ? game.settlementConfig.stake : stake, outcome: bidderWon ? "WIN" : "LOSS",
     opponentIds: game.players.filter(({ id }) => id !== bidderId).map(({ id }) => id),
     ...(payout && { bid, total: payout.total, shares: payout.shares, dealerId: bidderId }) };
-  for (const [from, to, units] of highBidTransfers(event)) transfer(game, from, to, units);
+  // Legacy online games resolved 8+ calls inside a regular deal without a separate trigger.
+  const separate = game.highBid || game.onlineSide;
+  const record = separate ? game.sideGames.at(-1) : beginSide(game, round, bidderId, game.roundData[round].bids, at);
+  scoreSide(record, event, at, game.practice);
+  if (!separate) finishSide(record, at);
+  if (!game.practice) {
+    for (const [from, to, units] of highBidTransfers(event)) transfer(game, from, to, units);
+  }
   pushRoundEvent(game, round, event, at);
 }
 
@@ -345,7 +389,7 @@ function canSubstitute(game) {
   );
 }
 
-function substitutePlayer(game, { outgoingPlayerId, incomingPlayerId, incomingName }) {
+function substitutePlayer(game, { outgoingPlayerId, incomingPlayerId, incomingName }, _, restoring) {
   assert(canSubstitute(game), 409,
     "Substitutions are available before play, with no pending side game.");
   const index = game.players.findIndex(({ id }) => id === outgoingPlayerId);
@@ -356,10 +400,14 @@ function substitutePlayer(game, { outgoingPlayerId, incomingPlayerId, incomingNa
   if (incomingPlayerId !== undefined) {
     const benchIndex = game.inactivePlayers.findIndex(({ id }) => id === incomingPlayerId);
     assert(benchIndex !== -1, 400, "Incoming player is not on the bench.");
+    assert(!game.inactivePlayers[benchIndex].bot, 400, "Choose a human player.");
     [incoming] = game.inactivePlayers.splice(benchIndex, 1);
   } else {
     const name = requireName(incomingName);
-    const id = String(game.players.length + game.inactivePlayers.length + 1);
+    assert(restoring || ![...game.players, ...game.inactivePlayers].some(player => player.name === name),
+      400, "Each registered player needs a different name.");
+    let id = String(game.players.length + game.inactivePlayers.length + 1);
+    if (Object.hasOwn(game.balanceUnits, id)) id = String(Math.max(...Object.keys(game.balanceUnits).map(Number)) + 1);
     incoming = { id, name };
     game.balanceUnits[id] = 0;
   }
@@ -409,13 +457,38 @@ const actions = {
   "settle-game": (game, choice, at) => settle(game, at, choice),
 };
 
-export function applyCommand(game, action, payload, at) {
+function applyOnlineSettings(game, settings) {
+  const { bidSeconds, playSeconds, weights, stake, minimumBid, showBacks, botDelayMs } = tableSettings(settings);
+  Object.assign(game, { mode: "online", rulesVersion: 2, minimumBid, pace: { bidSeconds, playSeconds },
+    settlementConfig: { weights, stake }, tableOptions: { showBacks, botDelayMs }, settings: { autoAwardEnabled: false } });
+}
+
+export function applyCommand(game, action, payload, at, restoring = false) {
   assert(isRecord(payload), 400, "Provide a command payload.");
+  upgradeHistory(game, game.gameIndex);
+  if (action === "register-member") {
+    const { id } = payload;
+    const name = requireName(payload.name);
+    assert(typeof id === "string" && /^[1-9][0-9]{0,8}$/.test(id) && !Object.hasOwn(game.balanceUnits, id)
+      && ![...game.players, ...game.inactivePlayers].some(player => player.name === name),
+    409, "This identity is already registered.");
+    game.inactivePlayers.push({ id, name });
+    game.balanceUnits[id] = 0;
+    return game;
+  }
+  if (action === "open-online") {
+    assert(game.mode !== "online" && !game.closedAt && !game.settlementApplied && !Object.keys(game.roundEvents).length,
+      409, "Finish the current game before switching modes.");
+    applyOnlineSettings(game, payload.settings);
+    return game;
+  }
   if (action === "seat-online-game") {
     assert(game.mode === "online" && !Object.keys(game.roundEvents).length, 409, "The game has already started.");
-    const roster = onlineRoster(game, payload.players);
+    const roster = onlineRoster(game, payload.players, restoring);
     assert(roster.players.some(({ id }) => id === payload.dealerId), 400, "Choose a seated dealer.");
     Object.assign(game, roster);
+    if (payload.settings !== undefined) applyOnlineSettings(game, payload.settings);
+    game.practice = Boolean(payload.practice || roster.players.some(player => player.bot));
     initDealerRotation(game, payload.dealerId);
     return game;
   }
@@ -429,6 +502,7 @@ export function applyCommand(game, action, payload, at) {
   if (action === "close-group-game" || action === "finish-group-game") {
     assert(!pendingSettlementTie(game).length, 409, "Resolve the first-place tie first.");
     game.closedAt = at;
+    if (game.onlineSide || game.highBid) finishSide(game.sideGames.at(-1), at);
     delete game.onlineSide;
     game.highBid = null;
     for (const [round, data] of Object.entries(game.roundData)) {
@@ -442,12 +516,15 @@ export function applyCommand(game, action, payload, at) {
   if (action === "group-next") {
     assert(game.settlementApplied || game.settlementSkipped || game.closedAt, 409, "Finish the current game first.");
     assert(["online", "manual"].includes(payload.mode), 400, "Choose a game mode.");
-    const config = tableSettings(payload.settings);
-    const roster = onlineRoster(game, payload.players);
+    const config = tableSettings({ ...game.pace, ...game.tableOptions, ...payload.settings });
+    const roster = onlineRoster(game, payload.players, restoring);
     assert(roster.players.some(({ id }) => id === payload.dealerId), 400, "Choose a seated dealer.");
-    return newGame(game.seriesId, game.gameIndex + 1, { ...game, ...roster, rulesVersion: 2,
+    assert(payload.mode === "online" || (!payload.practice && !roster.players.some(player => player.bot)),
+      400, "Choose four human players for in-person play.");
+    return newGame(game.seriesId, game.gameIndex + 1, { ...game, ...roster, rulesVersion: 2, practice: payload.practice,
       mode: payload.mode, minimumBid: config.minimumBid, settlementConfig: { weights: config.weights, stake: config.stake },
       pace: { bidSeconds: config.bidSeconds, playSeconds: config.playSeconds },
+      tableOptions: { showBacks: config.showBacks, botDelayMs: config.botDelayMs },
       settings: { autoAwardEnabled: false } }, payload.dealerId, at);
   }
   assert(!game.closedAt, 409, "This game is closed.");
@@ -457,8 +534,8 @@ export function applyCommand(game, action, payload, at) {
       const { players, startDealerIndex } = payload;
       assert(Number.isInteger(startDealerIndex) && startDealerIndex >= 0 && startDealerIndex < 4,
         400, "Invalid first dealer.");
-      const roster = onlineRoster(game, players);
-      return newGame(game.seriesId, game.gameIndex + 1, { ...game, ...roster },
+      const roster = onlineRoster(game, players, restoring);
+      return newGame(game.seriesId, game.gameIndex + 1, { ...game, ...roster, practice: payload.practice },
         roster.players[startDealerIndex].id, at);
     }
     assert(["record-online-round", "record-online-bids", "record-online-highbid", "abandon-online-round", "settle-game",
@@ -473,12 +550,12 @@ export function applyCommand(game, action, payload, at) {
   }
   assert(Object.hasOwn(actions, action), 400, "Unknown ledger command.");
   assert(!game.settlementApplied || ["resolve-game", "settle-game"].includes(action), 409, "The game has already been settled.");
-  actions[action](game, payload, at);
+  actions[action](game, payload, at, restoring);
   return game;
 }
 
 export function publicGame(game) {
-  const { balanceUnits: _, roundEvents, roundHistory: _history, highBid, ...view } = game;
+  const { balanceUnits: _, roundEvents, roundHistory: _history, logs: _logs, sideGames: _sides, highBid, ...view } = game;
   const pending = highBid && { ...highBid, attempt: roundEvents[highBid.round].length };
   return {
     ...view,
@@ -513,7 +590,11 @@ export function getSummary(game) {
   const gameUnits = Object.fromEntries(payoutEntries.map(([id]) => [id, 0]));
   const fromSettlement = (game.lastSettlementResult?.payouts ?? [])
     .map(({ fromPlayerId, toPlayerId, amount }) => [fromPlayerId, toPlayerId, Math.round(amount * 1_000_000)]);
-  for (const [from, to, units] of [...highBids.flatMap(highBidTransfers), ...fromSettlement]) {
+  const pendingTie = pendingSettlementTie(game);
+  const tiePreviews = Object.fromEntries(pendingTie.map(({ id }) => [id, computeFinalSettlement(game, { winnerId: id })]));
+  if (pendingTie.length) tiePreviews.split = computeFinalSettlement(game, { splitTie: true });
+  const regularPayouts = { ...gameUnits, ...game.lastSettlementResult?.perPlayerDelta };
+  for (const [from, to, units] of game.practice ? [] : [...highBids.flatMap(highBidTransfers), ...fromSettlement]) {
     gameUnits[from] -= units;
     gameUnits[to] += units;
   }
@@ -526,7 +607,9 @@ export function getSummary(game) {
     highBids,
     transfersDue: paymentTransfers(game.balanceUnits),
     scoredPlayerIds: [...new Set(Object.values(game.roundData).flatMap(({ bids }) => Object.keys(bids)))],
-    pendingTie: pendingSettlementTie(game),
+    regularPayouts,
+    pendingTie,
+    tiePreviews,
     settlementApplied: game.settlementApplied,
     settlement: game.lastSettlementResult,
     perfectCounts: perfectCounts(game),
@@ -534,10 +617,12 @@ export function getSummary(game) {
   };
 }
 
-export function historyFor(game) {
-  assert(game.closedAt || game.settlementApplied || game.settlementSkipped, 404, "Settled game not found.");
+export function historyFor(game, id = game.gameId) {
+  upgradeHistory(game, game.gameIndex);
+  if (id !== game.gameId) return sideHistory(game, id);
   const { gameId, name, players, roundHistory, roundEvents, resolvedAt, lastSettlementResult } = game;
   const benchNames = Object.fromEntries(game.inactivePlayers.map(({ id, name }) => [id, name]));
-  return { gameId, name, players, benchNames, roundHistory, roundEvents, resolvedAt, settlement: lastSettlementResult,
+  return { ...historyEntries(game)[0], gameId, name, players, benchNames, roundHistory, roundEvents,
+    logs: game.logs ?? [], resolvedAt: resolvedAt ?? game.closedAt, settlement: lastSettlementResult,
     ledger: { game: publicGame(game), summary: getSummary(game) } };
 }

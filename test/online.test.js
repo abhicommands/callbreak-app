@@ -15,7 +15,7 @@ test("Callbreak enforces following suit, overtaking and trump", () => {
   assert.deepEqual(hands.map((hand) => hand.length), [13, 13, 13, 13]);
   assert.equal(new Set(hands.flat()).size, 52);
   const order = ["S", "H", "C", "D"].flatMap((suit) =>
-    ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"].map((rank) => suit + rank));
+    ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"].reverse().map((rank) => suit + rank));
   for (const hand of hands) assert.deepEqual(hand, order.filter((card) => hand.includes(card)));
   const hearts = [{ seat: 0, card: "H10" }];
   assert.deepEqual(legalCards(["H3", "HJ", "HQ", "SA"], hearts), ["HJ", "HQ"]);
@@ -433,15 +433,25 @@ test("four authenticated players rebid the same cards, recover seats, substitute
   assert.equal(recoveredHost.view.hand.length, 13);
   const history = await game.request(`${game.ledger}/history`);
   assert.equal(history.data.currentGameId, "2");
-  assert.deepEqual(history.data.games.map((entry) => [entry.gameIndex, entry.settlementApplied]), [[1, false], [2, false]]);
+  assert.deepEqual(history.data.games.map((entry) => [entry.gameIndex, entry.settlementApplied]), [[1, false], [1, true], [1, true], [2, false]]);
+  assert.deepEqual(history.data.games.map(entry => entry.displayNumber), [1, 2, 3, 4]);
+  for (const record of history.data.games.slice(1, 3)) {
+    const side = (await game.request(game.ledger + "/history/" + record.gameId)).data;
+    assert.equal(side.logs.length, 1);
+    assert.equal(side.logs[0].tricks.length, 13);
+    assert.equal(new Set(side.logs[0].tricks.flatMap(trick => trick.plays.map(play => play.card))).size, 52);
+    assert.equal(Object.values(side.payouts).reduce((sum, value) => sum + value, 0), 0);
+  }
   const archived = await game.request(`${game.ledger}/history/1`);
   assert.deepEqual(archived.data.ledger.game.roundData, completed.game.roundData);
+  assert.deepEqual(archived.data.logs.map(log => log.tricks.length), [13, 13, 13, 13, 13]);
   await game.apply(recoveredHost, "end");
   await waitFor(() => replacement.view.phase === "ended");
   assert.equal(Object.hasOwn(replacement.view, "hand"), false);
   assert.equal((await game.request(`${game.path}/join`, { player: visitor, body: { name: visitor.name } })).status, 410);
   const archive = await game.request(`${game.path}/export`, { player: recoveredHost });
   assert.equal(archive.status, 200);
+  assert.equal(archive.data.ownerId, completed.game.players.find(p => p.name === "Host").id);
   for (const command of ["start-online-side", "score-online-side", "close-online-side"]) {
     assert.equal(archive.data.events.filter(({ action }) => action === command).length, 2);
   }
@@ -718,6 +728,7 @@ test("a substitute plays the remaining hand for its bidder and scores their own 
   await waitFor(() => sub.view.seat === target);
   const subId = sub.view.seats[target].id;
   assert.notEqual(subId, bidder);
+  assert.ok(host.view.scores.game.inactivePlayers.some(player => player.id === subId && player.name === sub.name));
   assert.deepEqual(sub.view.hand, remaining);
   const seated = [host, sub, c, d];
   await game.playDeal(seated);

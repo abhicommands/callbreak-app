@@ -3,7 +3,9 @@ import {
   applyCommand,
   createGame,
   getSummary,
+  historyEntries,
   historyFor,
+  upgradeHistory,
   publicGame,
 } from "../server/src/services/gameService.js";
 import { HttpError, assert } from "../server/src/utils/errors.js";
@@ -23,11 +25,11 @@ type LedgerRow = { revision: number; editor: string; recovery: string; game: str
 type AuditRow = { revision: number; action: string; payload: string; at: number };
 type Receipt = { revision: number; fingerprint: string };
 
-const ROUTE = /^\/api\/ledger\/([a-f0-9]{32})(?:\/(snapshot|socket|command|setup|editor|recover|export|history|visit)(?:\/([1-9][0-9]*))?)?$/;
+const ROUTE = /^\/api\/ledger\/([a-f0-9]{32})(?:\/(snapshot|socket|command|setup|editor|recover|export|history|visit|claim)(?:\/([1-9][0-9]*(?:-[1-9][0-9]*)?))?)?$/;
 const FORMAT = "callbreak-ledger";
 const VERSION = 1;
-const MAX_EVENTS = 5_000;
-const BACKUP_BYTES = 4 * 1024 * 1024;
+const RESTORE_EVENTS = 10_000;
+const BACKUP_BYTES = 8 * 1024 * 1024;
 const IDLE_SECONDS = 7 * 24 * 60 * 60;
 const EXPIRY_KEY = "expiresAt";
 const EXPIRED_MESSAGE = "This ledger expired. Restore a backup from the home page to continue.";
@@ -48,16 +50,18 @@ export class Ledger extends DurableObject<Env> {
       const row = this.findLedger();
       if (!row) return { gameIndex: 0, players: [], closed: false };
       const game = parseGame(row.game);
-      return { gameIndex: game.gameIndex, players: [...game.players, ...game.inactivePlayers],
+      const nextDealerId = getSummary(game).settlement?.ranking.at(-1)?.id;
+      return { gameIndex: game.gameIndex, nextDealerId, players: [...game.players, ...game.inactivePlayers],
         closed: Boolean(game.settlementApplied || ("closedAt" in game && game.closedAt) || ("settlementSkipped" in game && game.settlementSkipped)) };
     },
     expiresAt: () => this.expiresAt(),
     refresh: (txn, at) => this.refreshExpiry(txn, at, this.expiresAt()),
     schedule: async (txn, deadline) => {
       const expiry = this.expiresAt();
-      if (expiry === null) return;
-      const next = Math.min(expiry, deadline ?? expiry);
-      if (next !== await txn.getAlarm()) await txn.setAlarm(next);
+      const next = expiry === null ? deadline ?? null : Math.min(expiry, deadline ?? expiry);
+      if (next === await txn.getAlarm()) return;
+      if (next === null) await txn.deleteAlarm();
+      else await txn.setAlarm(next);
     },
     write: (seriesId, action, payload, at) => this.writeOnlineLedger(seriesId, action, payload, at),
     publish: () => {
@@ -74,6 +78,34 @@ export class Ledger extends DurableObject<Env> {
       return Boolean(row && getSummary(parseGame(row.game)).pendingTie.length);
     },
   });
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Existing series keep their URLs and regular IDs. Assign display numbers once,
+    // in creation order, before serving any old sockets, requests or alarms.
+    const row = this.findLedger();
+    if (!row) return;
+    if (!this.table.room) {
+      const game = parseGame(row.game);
+      const saved = Object.entries(this.table.memberTokens());
+      const valid = saved.filter(([id]) => Object.hasOwn(game.balanceUnits, id));
+      if (saved.length !== valid.length) ctx.storage.kv.put("memberTokens", Object.fromEntries(valid));
+    }
+    if (!env.LEDGER_IDLE_SECONDS) ctx.storage.kv.delete(EXPIRY_KEY);
+    const game = parseGame(row.game);
+    if (!("displayNumber" in game)) {
+      ctx.storage.transactionSync(() => {
+        let number = 1;
+        for (const entry of this.sql.exec<{game: string}>("SELECT game FROM history ORDER BY game_index")) {
+          const archived = parseGame(entry.game);
+          number = upgradeHistory(archived, number);
+          this.sql.exec("UPDATE history SET game = ? WHERE game_index = ?", JSON.stringify(archived), archived.gameIndex);
+        }
+        upgradeHistory(game, number);
+        this.sql.exec("UPDATE ledger SET game = ? WHERE id = 1", JSON.stringify(game));
+      });
+    }
+  }
 
   private get sql() {
     return this.ctx.storage.sql;
@@ -119,6 +151,10 @@ export class Ledger extends DurableObject<Env> {
   }
 
   private async refreshExpiry(txn: DurableObjectTransaction, at: number, current: number | null) {
+    if (!this.env.LEDGER_IDLE_SECONDS && this.findLedger()) {
+      if (current !== null) this.ctx.storage.kv.delete(EXPIRY_KEY);
+      return null;
+    }
     const idleSeconds = Number(this.env.LEDGER_IDLE_SECONDS ?? IDLE_SECONDS);
     assert(Number.isSafeInteger(idleSeconds) && idleSeconds > 0 && idleSeconds <= IDLE_SECONDS,
       500, "Invalid ledger expiration configuration.");
@@ -145,7 +181,10 @@ export class Ledger extends DurableObject<Env> {
   private async handleAlarm() {
     this.extendLegacyDeadline();
     const expiresAt = this.expiresAt();
-    if (expiresAt === null) return;
+    if (expiresAt === null) {
+      if (this.table.room) return this.table.alarm();
+      return;
+    }
     if (expiresAt > Date.now()) {
       if (this.table.room) return this.table.alarm();
       await this.ctx.storage.setAlarm(expiresAt);
@@ -185,16 +224,8 @@ export class Ledger extends DurableObject<Env> {
     }
   }
 
-  private recordEvent(event: Event, restoring = false) {
-    const used = this.ctx.storage.kv.get<number>("exportBytes") ?? this.sql.exec<{bytes: number}>(
-      "SELECT coalesce(sum(length(cast(json_object('revision',revision,'action',action,'payload',json(payload),'at',at) as blob))+1),0) AS bytes FROM audit"
-    ).one().bytes;
-    const bytes = used + new TextEncoder().encode(JSON.stringify(event)).length + 1;
-    const closing = ["mark-paid", "finish-group-game", "close-group-game"].includes(event.action);
-    const reserve = closing || restoring ? 0 : 3;
-    assert(event.revision <= MAX_EVENTS - reserve && (restoring || bytes <= BACKUP_BYTES - 512 - reserve * 128),
-      409, "This ledger has reached its history limit. Export it before starting a new ledger.");
-    this.ctx.storage.kv.put("exportBytes", bytes);
+  private recordEvent(event: Event) {
+    // Import limits protect the replay endpoint. They must never block a live deal.
     this.sql.exec("INSERT INTO audit VALUES (?, ?, ?, ?)", event.revision, event.action,
       JSON.stringify(event.payload), event.at);
   }
@@ -245,40 +276,107 @@ export class Ledger extends DurableObject<Env> {
   private history(gameId?: string, before?: number) {
     const active = parseGame(this.requireLedger().game);
     if (gameId) {
-      if (active.gameId === gameId) return json(historyFor(active));
-      const [entry] = this.sql.exec<{ game: string }>("SELECT game FROM history WHERE game_index = ?", gameId);
-      if (!entry) return json({ error: "Settled game not found." }, 404);
-      return json(historyFor(parseGame(entry.game)));
+      const [parentId] = gameId.split("-");
+      if (active.gameId === parentId) return json(historyFor(active, gameId));
+      const [entry] = this.sql.exec<{ game: string }>("SELECT game FROM history WHERE game_index = ?", parentId);
+      if (!entry) return json({ error: "Game not found." }, 404);
+      return json(historyFor(parseGame(entry.game), gameId));
     }
-    const limit = before === undefined ? MAX_EVENTS : 25;
-    const rows = this.sql.exec<{ game_index: number; created_at: number; status: string }>(
-      `SELECT game_index, created_at, CASE WHEN json_extract(game,'$.settlementApplied') THEN 'Posted'
-        WHEN json_extract(game,'$.settlementSkipped') THEN 'Payout skipped' ELSE 'Ended' END AS status
-        FROM history WHERE game_index < ? ORDER BY game_index DESC LIMIT ?`, before ?? Number.MAX_SAFE_INTEGER, limit + 1,
-    ).toArray();
-    const entries = rows.slice(0, limit);
-    const games = entries.map(({ game_index, created_at, status }) => ({
-      gameId: String(game_index), gameIndex: game_index, createdAt: created_at, status, settlementApplied: status === "Posted",
-    })).reverse();
-    const status = active.settlementApplied ? "Posted" : "settlementSkipped" in active && active.settlementSkipped ?
-      "Payout skipped" : "closedAt" in active ? "Ended" : getSummary(active).pendingTie.length ? "Awaiting tie decision" : "In progress";
-    if (before === undefined || active.gameIndex < before) games.push({ gameId: active.gameId, gameIndex: active.gameIndex,
-      createdAt: active.createdAt, settlementApplied: active.settlementApplied, status });
-    return json({ currentGameId: active.gameId, games, nextBefore: rows.length > limit ? entries.at(-1)?.game_index : null });
+    // Page by regular ID so interrupted games never split across pages.
+    const limit = before === undefined ? 100 : 25;
+    const games: ReturnType<typeof historyEntries> = [];
+    let count = 0;
+    let last: number | null = null;
+    let nextBefore: number | null = null;
+    for (const row of this.sql.exec<{ game: string; game_index: number }>(
+      "SELECT game_index, game FROM history WHERE game_index < ? ORDER BY game_index DESC LIMIT ?",
+      before ?? Number.MAX_SAFE_INTEGER, limit + 1)) {
+      if (count++ === limit) { nextBefore = last; break; }
+      last = row.game_index;
+      games.push(...historyEntries(parseGame(row.game)));
+    }
+    if (before === undefined || active.gameIndex < before) games.push(...historyEntries(active));
+    games.sort((a, b) => a.displayNumber - b.displayNumber);
+    return json({ currentGameId: active.gameId, games, nextBefore });
+  }
+
+  private ownerId(row: LedgerRow) {
+    const owner = this.table.room?.host ?? row.editor;
+    return Object.entries(this.table.memberTokens()).find(([, code]) => code === owner)?.[0] ??
+      this.ctx.storage.kv.get<string>("ownerId") ?? "1";
+  }
+
+  private async claim(request: Request) {
+    const token = await digest(bearer(request));
+    const { data } = await readJson(request, 1024);
+    const { name } = asObject(data, ["name"]);
+    // A name is a trusted-group convenience. Throttle attempts per private link.
+    const at = Date.now();
+    const recent = (this.ctx.storage.kv.get<number[]>("claims") ?? []).filter(t => at - t < 60_000);
+    this.requireLedger();
+    assert(recent.length < 24, 429, "Too many attempts. Try again in a minute.");
+    this.ctx.storage.kv.put("claims", [...recent, at]);
+    const result = await this.ctx.storage.transaction(async (txn) => {
+      const row = this.requireLedger();
+      const game = parseGame(row.game);
+      const roster = [...game.players, ...game.inactivePlayers];
+      const players = roster.filter(p => p.name === name && !p.bot);
+      assert(players.length === 1, 400, "Enter your exact registered player name.");
+      const playerId = players[0].id;
+      const room = this.table.room;
+      const owner = playerId === this.ownerId(row);
+      const members = this.table.memberTokens();
+      assert(token !== (room?.recovery ?? row.recovery) &&
+        (owner || token !== (room?.host ?? row.editor)) &&
+        !Object.entries(members).some(([id, other]) => id !== playerId && token === other),
+        409, "Use a fresh session for this player.");
+      if (room) {
+        this.table.claimPlayer(playerId, token, at);
+        await this.table.schedule(txn);
+      } else {
+        this.ctx.storage.kv.put("memberTokens", { ...members, [playerId]: token });
+      }
+      if (owner) this.sql.exec("UPDATE ledger SET editor = ? WHERE id = 1", token);
+      return { playerId, owner, online: Boolean(room && room.phase !== "ended") };
+    });
+    this.table.notify();
+    return json(result);
   }
 
   private async editorRead(request: Request, route: string) {
     const verifier = await digest(bearer(request));
     const row = this.requireLedger();
     assert(matches(verifier, this.table.room?.host ?? row.editor), 403, "A valid editor credential is required.");
-    if (route === "editor") return json({ authorized: true, hostId: Object.entries(this.table.memberTokens()).find(([, code]) => code === verifier)?.[0] });
+    if (route === "editor") return json({ authorized: true, hostId: this.ownerId(row) });
     return this.backup();
   }
 
   private backup() {
-    const events = Array.from(this.sql.exec<AuditRow>("SELECT * FROM audit ORDER BY revision"), (row) =>
-      ({ ...row, payload: JSON.parse(row.payload) }));
-    return json({ format: FORMAT, version: VERSION, events });
+    // Capture the revision before streaming. The audit is append-only and a
+    // concurrent move must not change the contents of an in-flight download.
+    const row = this.requireLedger();
+    const encoder = new TextEncoder();
+    const header = JSON.stringify({ format: FORMAT, version: VERSION, ownerId: this.ownerId(row) });
+    let after = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(header.slice(0, -1) + ',"events":['));
+      },
+      pull: (controller) => {
+        const page = this.sql.exec<AuditRow>(
+          "SELECT * FROM audit WHERE revision > ? AND revision <= ? ORDER BY revision LIMIT 32", after, row.revision);
+        for (const event of page) {
+          const encoded = JSON.stringify({ ...event, payload: JSON.parse(event.payload) });
+          controller.enqueue(encoder.encode((after ? "," : "") + encoded));
+          after = event.revision;
+        }
+        if (after === row.revision) {
+          controller.enqueue(encoder.encode("]}"));
+          controller.close();
+        }
+      },
+    });
+    return new Response(stream, { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
   }
 
   private writeOnlineLedger(seriesId: string, action: string, payload: Payload, at: number) {
@@ -292,7 +390,6 @@ export class Ledger extends DurableObject<Env> {
       this.sql.exec("INSERT INTO ledger VALUES (1, ?, '', '', ?)", revision, JSON.stringify(game));
     } else {
       if (!row) throw new HttpError(404, "Ledger not found.");
-      assert(revision + (["next-online-game", "group-next"].includes(action) ? 32 : 0) <= MAX_EVENTS, 409, "This ledger has reached its history limit.");
       const active = parseGame(row.game);
       const game = applyCommand(active, action, fields, at);
       if (active !== game) this.archive(active);
@@ -302,24 +399,27 @@ export class Ledger extends DurableObject<Env> {
   }
 
   private restore(seriesId: string, payload: unknown) {
-    const { format, version, events } = asObject(payload, ["format", "version", "events"]);
+    const { format, version, events, ownerId } = asObject(payload, ["format", "version", "events", "ownerId"]);
     if (format !== FORMAT || version !== VERSION || !Array.isArray(events) ||
-        !events.length || events.length > MAX_EVENTS) {
+        !events.length || events.length > RESTORE_EVENTS) {
       throw new HttpError(400, "Unsupported or oversized ledger backup.");
     }
     let active: Game | undefined;
     const archives: Game[] = [];
     const checked = events.map(eventFromExport);
     for (const { action, payload, at } of checked) {
-      if (!active) active = createGame(seriesId, payload, at);
+      if (!active) active = createGame(seriesId, payload, at, true);
       else if (action !== "recover") {
-        const next = applyCommand(active, action, payload, at);
+        const next = applyCommand(active, action, payload, at, true);
         if (next !== active) archives.push(active);
         active = next;
       }
     }
     if (!active) throw new HttpError(400, "Backup is empty.");
-    return { active, archives, events: checked };
+    const humans = [...active.players, ...active.inactivePlayers].filter(player => !player.bot);
+    const owner = ownerId === undefined ? humans.find(p => p.id === "1") ?? humans[0] : humans.find(p => p.id === ownerId);
+    assert(owner, 400, "Choose a registered human owner.");
+    return { active, archives, events: checked, ownerId: owner.id };
   }
 
   private async write(request: Request, seriesId: string, route: string) {
@@ -344,8 +444,6 @@ export class Ledger extends DurableObject<Env> {
 
     const result = await this.ctx.storage.transaction(async (txn) => {
       const room = this.table.room;
-      if (room) assert(route === "command" && ["group-next", "mark-paid"].includes(String(action)), 409,
-        "This ledger is updated by the online table.");
       const row = this.findLedger();
       const currentExpiry = row ? this.expiresAt() : null;
       if (row) {
@@ -361,28 +459,30 @@ export class Ledger extends DurableObject<Env> {
           };
         }
       }
+      if (room) assert(route === "command" && ["group-next", "mark-paid"].includes(String(action)), 409,
+        "This ledger is updated by the online table.");
       const previous = row?.revision ?? 0;
       if (previous !== expectedRevision) {
         throw new HttpError(409, "The ledger changed. Review the latest scores and try again.",
           { code: "STALE_REVISION", revision: previous });
       }
-      assert(previous < MAX_EVENTS, 409, "This ledger has reached its command limit.");
       const at = Date.now();
       let revision = previous + 1;
-      let game;
+      let game: Game;
       if (route === "setup") {
         assert(!row && replacement, 409, "Ledger already exists.");
         this.initializeSchema();
         if (action === "restore") {
           const restored = this.restore(seriesId, payload);
           game = restored.active;
+          this.ctx.storage.kv.put("ownerId", restored.ownerId);
           revision = restored.events.length;
           for (const archived of restored.archives) this.archive(archived);
-          for (const event of restored.events) this.recordEvent(event, true);
+          for (const event of restored.events) this.recordEvent(event);
         } else {
           assert(action === "create", 400, "Choose create or restore.");
           const fields = payloadFor("create", payload);
-          assert(fields.mode === undefined, 400, "Create online ledgers from the table.");
+          assert(fields.mode === undefined && !fields.practice && fields.botIds === undefined, 400, "Create online ledgers from the table.");
           game = createGame(seriesId, fields, at);
           this.recordEvent({ revision, action: "create", payload: fields, at });
         }
@@ -398,14 +498,22 @@ export class Ledger extends DurableObject<Env> {
         } else {
           if (typeof action !== "string") throw new HttpError(400, "Provide a ledger command.");
           assert(!["record-online-round", "record-online-bids", "record-online-highbid", "abandon-online-round", "next-online-game",
-            "start-online-side", "score-online-side", "close-online-side", "seat-online-game", "close-group-game"]
+            "start-online-side", "score-online-side", "close-online-side", "seat-online-game", "register-member", "close-group-game"]
             .includes(action), 409, "Online games are recorded by the table.");
           if (action === "resolve-game") {
             assert(!getSummary(active).pendingTie.length, 409, "Choose a winner or split the tie in the ledger.");
           }
           const fields = payloadFor(action, payload);
+          assert(fields.practice === undefined, 400, "Practice games are created by the table.");
           if (action === "finish-group-game") {
             assert(!room && !active.settlementApplied && !("closedAt" in active), 409, "This game is already finished.");
+          }
+          if (action === "group-next" && Array.isArray(fields.players)) {
+            const members = this.table.memberTokens();
+            for (const player of fields.players) {
+              assert(player && typeof player.id === "string" && (!members[player.id] ||
+                Object.hasOwn(active.balanceUnits, player.id)), 409, "This player ID is already reserved.");
+            }
           }
           if (action === "group-next" && room) {
             assert(room.phase === "ended" || room.phase === "finished", 409, "Finish or end the table first.");
@@ -417,16 +525,24 @@ export class Ledger extends DurableObject<Env> {
             this.table.remember(room);
           }
           game = applyCommand(active, action, fields, at);
-          if (action === "group-next") {
+          if (action === "group-next" || action === "open-online") {
+            const hostId = this.ownerId(row);
             const host = room?.host ?? row.editor;
             const recovery = room?.recovery ?? row.recovery;
             this.sql.exec("UPDATE ledger SET editor = ?, recovery = ? WHERE id = 1", host, recovery);
-            if (fields.mode === "online") {
-              assert(game.players.some((p: {id: string}) => p.id === fields.hostId), 400, "Choose your seat.");
+            if (fields.mode === "online" || action === "open-online") {
+              assert(action === "open-online" || fields.hostId === hostId, 409, "Keep the original host seat.");
+              assert(game.players.some((p: {id: string}) => p.id === hostId), 400, "Include the ledger owner in the four seats.");
               const highestId = Math.max(...Object.keys(game.balanceUnits).map(Number), ...Object.keys(this.table.memberTokens()).map(Number));
-              this.table.prepareGroup(seriesId, game.gameIndex, game.name, game.players, String(fields.hostId),
-                host, recovery, fields.settings, highestId + 1);
-            } else this.ctx.storage.kv.delete(TABLE_KEY);
+              this.table.prepareGroup(seriesId, game.gameIndex, game.name, game.players, hostId,
+                host, recovery, fields.settings, highestId + 1, game.roundInfo[1].dealerId);
+            } else {
+              // Older tables could remember a guest credential without ever
+              // recording that identity. Never let it attach to a future member.
+              const saved = Object.entries(this.table.memberTokens()).filter(([id]) => Object.hasOwn(game.balanceUnits, id));
+              this.ctx.storage.kv.put("memberTokens", Object.fromEntries(saved));
+              this.ctx.storage.kv.delete(TABLE_KEY);
+            }
           }
           if (game !== active) this.archive(active);
           this.recordEvent({ revision, action, payload: fields, at });
@@ -465,6 +581,7 @@ export class Ledger extends DurableObject<Env> {
       if (!match) return json({ error: "Route not found." }, 404);
       const [, seriesId, route = "snapshot", gameId] = match;
       if (gameId && route !== "history") return json({ error: "Route not found." }, 404);
+      if (route === "claim" && request.method === "POST") return await this.claim(request);
       if (route === "visit" && request.method === "POST") {
         const token = await digest(bearer(request));
         const room = this.table.room;

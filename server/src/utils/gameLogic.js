@@ -205,7 +205,7 @@ export function computeFinalSettlement(session, choice = null) {
   const winnerOver20 = winner.total > 20;
 
   const deltaUnits = Object.fromEntries(session.players.map(({ id }) => [id, 0]));
-  const payouts = ranking.slice(winners.length).flatMap((loser, index) => {
+  const payouts = session.practice ? [] : ranking.slice(winners.length).flatMap((loser, index) => {
     const fixedWeight = Math.round(weights[index + winners.length - 1] * CONFIG_SCALE);
     const fixedStake = Math.round(stake * CONFIG_SCALE);
     const multiplier = (winnerOver20 ? 2 : 1) * (loser.total < 0 ? 2 : 1);
