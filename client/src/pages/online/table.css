@@ -11,6 +11,8 @@ body:has(.online-in-game[data-live]) .app-bar { display: none; }
   width: 100%;
   height: var(--available, 100dvh);
   display: grid;
+  /* A wide ledger title must truncate without widening the felt or hand. */
+  grid-template-columns: minmax(0,1fr);
   grid-template-rows: 48px minmax(0,1fr);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   isolation: isolate;
@@ -24,7 +26,7 @@ body:has(.online-in-game[data-live]) .app-bar { display: none; }
 }
 .online-in-game .online-header { align-items: center; }
 .online-in-game[data-live] .online-header {
-  flex-wrap: nowrap; padding-inline: 4px; gap: 1px; color: #ffedc8;
+  min-width: 0; flex-wrap: nowrap; padding-inline: 4px; gap: 1px; color: #ffedc8;
   background: #061f1d; border-bottom: 1px solid #c8b58047;
 }
 .online-in-game .online-header h1 {

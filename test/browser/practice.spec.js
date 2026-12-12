@@ -15,6 +15,7 @@ test("practice fits small screens, keeps personal preferences and plays a deal b
   try {
     await worker.start();
     await page.goto(worker.origin + "/ledger");
+    await page.getByLabel("Ledger name").fill("Saturday Callbreak with friends and family");
     await button("Create Ledger").tap();
     await expect(page).toHaveURL(/ledger\/[a-f0-9]{32}$/);
     const link = page.url();
@@ -39,11 +40,14 @@ test("practice fits small screens, keeps personal preferences and plays a deal b
     for (const [width, height] of [[320, 500], [568, 300], [844, 390], [430, 880], [390, 730]]) {
       await page.setViewportSize({ width, height });
       await expect.poll(() => page.locator(".online-in-game").evaluate(root => root.clientHeight)).toBe(height);
-      await expect.poll(() => page.locator(".playing-card, .match-bids button, .match-seat, .react-toggle").evaluateAll(
+      await expect.poll(() => page.locator(".online-header button, .playing-card, .match-bids button, .match-seat, .react-toggle").evaluateAll(
         elements => elements.filter(el => {
           const rect = el.getBoundingClientRect();
           return rect.x < -1 || rect.y < -1 || rect.right > innerWidth + 1 || rect.bottom > innerHeight + 1;
-        }).map(el => el.getAttribute("aria-label") ?? el.className)
+        }).map(el => ({
+          label: el.getAttribute("aria-label") ?? el.className,
+          rect: el.getBoundingClientRect().toJSON(),
+        }))
       ), { message: `Everything is reachable at ${width} × ${height}` }).toEqual([]);
       expect(await hand.evaluateAll(cards => cards.map(card => card.getAttribute("aria-label")))).toEqual(labels);
       expect(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])).toEqual([width, height]);
