@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "callbreak-app",
-  "main": "worker/transition.ts",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-11-24",
   "workers_dev": true,
   "preview_urls": true,
@@ -15,7 +15,8 @@
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Ledger"] },
-    { "tag": "v2-clean-start", "new_sqlite_classes": ["CallbreakLedger"] }
+    { "tag": "v2-clean-start", "new_sqlite_classes": ["CallbreakLedger"] },
+    { "tag": "v3-retire-ledger", "deleted_classes": ["Ledger"] }
   ],
   "previews": {
     "durable_objects": {

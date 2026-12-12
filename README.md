@@ -41,7 +41,7 @@ To check the two bundles locally, run `npm run deploy:check -- --env ""` and `np
 
 ### One-time production reset
 
-The `v2-clean-start` migration routes production to an empty SQLite-backed `CallbreakLedger`. The original `Ledger` class stays unbound for one release before permanent deletion. Keep the migration history in place on later releases. The separate `--env preview` Worker continues using its original `Ledger` namespace. Cloudflare branch previews have isolated storage and inherit the root migration history on their next deployment.
+The `v2-clean-start` migration routes production to an empty SQLite-backed `CallbreakLedger`. After one release without a binding to the original `Ledger` class, `v3-retire-ledger` permanently deletes that class and all pre-reset tables, balances, receipts and sessions. Keep both migration tags in place. Subsequent releases keep data in `CallbreakLedger`. The separate `--env preview` Worker continues using its original `Ledger` namespace. Cloudflare branch previews have isolated storage and inherit the root migration history on their next deployment.
 
 ## One link for the group
 

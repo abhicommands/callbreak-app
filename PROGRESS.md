@@ -4,7 +4,7 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 ## Integrated milestones
 
-- The one-time reset moves production to `CallbreakLedger` with `v2-clean-start`. Verify the fresh binding before removing the unbound `Ledger` class in a separate migration. The named preview Worker retains its original binding.
+- Production moved to `CallbreakLedger` with `v2-clean-start`. Live assets matched the tested build, the smoke test passed and an old test lobby changed from HTTP 200 to 404. The separate `v3-retire-ledger` migration removes only the unbound `Ledger` class. The named preview Worker retains its original binding.
 - All new games in either mode share the same group link, identities, history, balances and receipts. Use an exact registered name to move a seat, including the owner, to a different device. Anyone with the link can do this. Keep the link private. Hosts and editors can copy the invite or export a ledger without managing codes.
 - Scores, results and history use one notebook with player columns, score rows and totals. A high call has its own row and game log. The Worker advances 12 seconds after the final trick or the host can deal immediately. It waits for vacant seats or an empty table.
 - New ledgers use direct payout amounts (default USD 5/10/15) and retain the selected currency across modes. Practice leaves balances alone. Payouts are in Balances. Legacy backups preserve their effective rates.
