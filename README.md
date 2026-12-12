@@ -31,7 +31,9 @@ The browser and API test suites each start Wrangler with a temporary directory. 
 
 ## Verification and release
 
-Push verified commits directly to `master`. Pushes run verification only. To publish, run the **Ledger** workflow manually from `master` and choose preview or production. Publishing requires successful verification and runs a smoke test.
+Treat every push to `master` as a production release. Cloudflare Workers Builds is connected to this repository and automatically publishes [the live app](https://callbreak-app.ac-abhinab.workers.dev/). GitHub Actions runs verification independently. Cloudflare can finish before those checks, so run the checks locally before pushing.
+
+The **Ledger** workflow also supports manual publishing from `master` to preview or production. That path requires Cloudflare credentials in the selected GitHub environment, waits for verification and smoke-tests the published URL. A normal production release through Workers Builds needs no manual dispatch.
 
 The **Verify ledger** check runs a clean install, dependency audit, lint, scoring tests, a real local Worker, and Chromium and WebKit tests. It also checks both Cloudflare bundles with dry runs. Keep gameplay rules in the shared JavaScript scoring code so another mode can reuse them.
 

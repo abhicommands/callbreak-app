@@ -1,6 +1,6 @@
 # Callbreak delivery checkpoint
 
-Work directly on `master`. The repository contains six native Codex roles. Use the checks in the README before pushing. A push runs verification. The Cloudflare release workflow requires a separate manual dispatch.
+Work directly on `master`. The repository contains six native Codex roles. Use the checks in the README before pushing. Cloudflare Workers Builds automatically published commit `d99f9f5` to production on push. GitHub verification runs independently. The optional GitHub Actions publishing job requires manual dispatch and environment credentials.
 
 ## Integrated milestones
 
