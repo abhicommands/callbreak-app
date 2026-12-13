@@ -503,6 +503,11 @@ test("live moves survive unrelated activity and an HTTP retry cannot duplicate a
   const guest = game.actor("Waiting guest");
   await game.join(guest);
   await waitFor(() => bidder.view.revision > body.revision);
+  const self = bidder.view.seats[bidder.view.seat].id;
+  await game.apply(bidder, "react", { target: self, value: "🔥" });
+  await waitFor(() => game.players.every(player => player.view.reactions?.[self]?.targetId === self));
+  for (const player of game.players) assert.equal(player.view.reactions[self].value, "🔥");
+  assert.equal((await game.command(bidder, "react", { target: self, value: "👏" })).status, 429);
   assert.equal(bidder.view.turnVersion, body.turnVersion);
   bidder.socket.send("sync:1");
   await waitFor(() => bidder.synced?.sync === "1");

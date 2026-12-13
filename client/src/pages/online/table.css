@@ -345,7 +345,12 @@ body:has(.online-in-game) .app-bar { display: none; }
 }
 .online-page dialog::backdrop { background: #021014a6; backdrop-filter: blur(5px); }
 .online-page .live-board { background: transparent; box-shadow: none; border-radius: 0; }
-.live-board > div { padding: 35px 14px 8px 8px; }
+.live-board > div { padding: 51px 14px 8px 8px; }
+.live-board .board-ledger {
+  position: absolute; top: 4px; left: 9px; gap: 6px; padding: 0 14px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 24px;
+  color: var(--link); font-size: .85rem; text-decoration: none; box-shadow: 0 3px 8px #16191c26;
+}
 .online-page .board-close {
   background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 50%;
   width: 44px; height: 44px; font-size: 1.6rem; line-height: 1; padding: 0; box-shadow: 0 3px 8px #16191c26;
@@ -353,7 +358,8 @@ body:has(.online-in-game) .app-bar { display: none; }
 .live-board .board-close { position: absolute; right: 6px; top: 6px; z-index: 2; }
 .online-page .live-board .board-close:focus-visible { outline-offset: -4px; }
 @media (max-height: 320px) and (orientation: landscape) {
-  .live-board > div { padding-block: 18px 4px; }
+  .live-board > div { padding-block: 46px 0; }
+  .live-board .board-ledger { top: 1px; }
   .live-board .paper-table td { height: clamp(20px,8.3dvh,27px); }
   .live-board .board-close { right: 6px; top: 2px; }
 }
@@ -390,6 +396,7 @@ body:has(.online-in-game) .app-bar { display: none; }
 }
 @container (max-height: 280px) {
   .online-page .react-toggle { width: 44px; height: 44px; left: -4px; top: -8px; }
+  .match-seat:is(.match-seat-south,.match-seat-north) .react-toggle { left: -12px; }
   .react-toggle svg { width: 18px; height: 18px; }
 }
 .online-page .reactions { width: min(260px,90vw); padding: 0; }

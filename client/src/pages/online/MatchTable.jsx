@@ -128,7 +128,7 @@ function MatchSeat({ player, score, reactions, onReact, showBacks, position, min
       {player && Object.entries(reactions ?? {}).map(([from, reaction]) =>
         (reaction.targetId ?? from) === player.id && <Reaction key={from + ":" + reaction.at} from={from}
           to={player.id} reaction={reaction} serverOffset={serverOffset} />)}
-      {!mine && player && !player.left && onReact && <ReactionMenu player={player} onChoose={onReact} />}
+      {player && !player.left && onReact && <ReactionMenu player={player} mine={mine} onChoose={onReact} />}
       <div className="seat-avatar" aria-hidden="true">
         {player?.bot ? <BotPortrait name={name} /> : initials}
       </div>

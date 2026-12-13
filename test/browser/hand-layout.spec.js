@@ -1,7 +1,7 @@
 import { devices, expect, test } from "@playwright/test";
 import { localWorker } from "../local-worker.js";
 
-test("a phone shows all 13 recognizable cards in one portrait row", async ({ browser }) => {
+test("a phone shows 13 recognizable cards in one row, keeps play open for the ledger and supports self-reactions", async ({ browser }) => {
   const worker = await localWorker();
   const profile = devices[browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7"];
   const context = await browser.newContext(profile);
@@ -12,6 +12,8 @@ test("a phone shows all 13 recognizable cards in one portrait row", async ({ bro
     await page.setViewportSize({ width: 390, height: 730 });
     await page.goto(worker.origin + "/ledger");
     await page.getByRole("button", { name: "Create Ledger" }).tap();
+    await expect(page).toHaveURL(/\/ledger\/[a-f0-9]{32}$/);
+    const ledgerUrl = page.url();
     await page.getByRole("button", { name: "Play online", exact: true }).tap();
     await page.getByText("Game settings", { exact: true }).tap();
     await page.getByRole("button", { name: "Untimed" }).tap();
@@ -43,6 +45,24 @@ test("a phone shows all 13 recognizable cards in one portrait row", async ({ bro
     expect(cards.every(({ exposed }, index) => exposed && (!index || cards[index - 1].x < cards[index].x))).toBe(true);
     expect(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]))
       .toEqual([390, 730]);
+
+    const tableUrl = page.url();
+    await page.getByRole("button", { name: "Scores", exact: true }).tap();
+    const scores = page.getByRole("dialog", { name: "Live scores" });
+    const newTab = context.waitForEvent("page");
+    await scores.getByRole("link", { name: "Go to ledger" }).tap();
+    const ledger = await newTab;
+    await expect(ledger).toHaveURL(ledgerUrl);
+    await expect(ledger.getByRole("table", { name: "Scorecard" })).toBeVisible();
+    await ledger.close();
+    await expect(page).toHaveURL(tableUrl);
+    await scores.getByRole("button", { name: "Close scores" }).tap();
+    await expect(hand).toHaveCount(13);
+    const mine = page.locator('.match-seat[data-seat="south"]');
+    const id = await mine.getAttribute("data-player-id");
+    await mine.getByRole("button", { name: "React to yourself" }).tap();
+    await page.getByRole("button", { name: "🔥" }).tap();
+    await expect(mine.locator(`.reaction-bubble[data-from="${id}"][data-to="${id}"]`)).toHaveText("🔥");
   } finally {
     await context.close();
     await worker.dispose();

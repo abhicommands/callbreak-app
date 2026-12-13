@@ -96,7 +96,7 @@ test("three bots finish a practice game without changing the group's outstanding
     await request(table + "/command", editor, { action: "pause", revision: host.view.revision }, 403);
     assert.deepEqual(host.view.playedCards, []);
     assert.equal(old.view.playedCards, undefined);
-    await request(table + "/command", phone, { action: "react", value: "💋", target: host.view.seat,
+    await request(table + "/command", phone, { action: "react", value: "💋", target: host.view.seats.length,
       revision: host.view.revision }, 400);
     const target = (host.view.seat + 1) % 4;
     await request(table + "/command", phone, { action: "react", value: "👏", target,

@@ -7,11 +7,11 @@ test("practice fits small screens, keeps personal preferences and supports singl
   const phone = devices[browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7"];
   const page = await browser.newPage(phone);
   const button = name => page.getByRole("button", { name, exact: true });
-  const save = async name => {
+  const save = async (name, screen = page) => {
     if (!process.env.TABLE_SCREENSHOTS) return;
-    await page.evaluate(() => Promise.all(document.getAnimations().filter(animation =>
+    await screen.evaluate(() => Promise.all(document.getAnimations().filter(animation =>
       animation.effect?.getComputedTiming().endTime < 600).map(animation => animation.finished.catch(() => {}))));
-    await page.screenshot({
+    await screen.screenshot({
       path: `.tooling/screens/${info.project.name}-${name}.png`, scale: "css",
     });
   };
@@ -189,13 +189,17 @@ test("practice fits small screens, keeps personal preferences and supports singl
     expect(cells.every(cell => /^-?\d+\.\d$/.test(cell))).toBe(true);
     await expect(result.locator("tfoot td")).toHaveText(cells);
     await expect(result.getByText(/payout|net|won|deal 1/i)).toHaveCount(0);
+    const newTab = page.context().waitForEvent("page");
     await page.getByRole("link", { name: "Open ledger" }).tap();
-    await expect(page).toHaveURL(link);
-    await expect(page.getByRole("table", { name: "Scorecard" }).locator("tfoot td")).toHaveText(cells);
-    await button("Game Log").tap();
-    await expect(page.getByRole("dialog").locator("[data-won]")).toHaveCount(13);
-    await expect(page.getByRole("dialog").locator("[data-led]")).toHaveCount(13);
-    await save("log");
+    const ledger = await newTab;
+    await expect(ledger).toHaveURL(link);
+    await expect(page).toHaveURL(link.replace("/ledger/", "/play/"));
+    await expect(ledger.getByRole("table", { name: "Scorecard" }).locator("tfoot td")).toHaveText(cells);
+    await ledger.getByRole("button", { name: "Game Log", exact: true }).tap();
+    await expect(ledger.getByRole("dialog").locator("[data-won]")).toHaveCount(13);
+    await expect(ledger.getByRole("dialog").locator("[data-led]")).toHaveCount(13);
+    await save("log", ledger);
+    await ledger.close();
   } finally {
     await page.close();
     await worker.dispose();

@@ -149,6 +149,9 @@ function Room({ tableId }) {
   const between = ["lobby", "between", "finished", "side-result"].includes(view?.phase);
   const seated = view?.seat >= 0;
   const inGame = view?.round > 0 && seated && !view.seats[view.seat]?.left;
+  const keepGameOpen = inGame && view.phase !== "finished";
+  const ledgerLink = view?.hasLedger && <Link to={`/ledger/${tableId}`}
+    target={keepGameOpen ? "_blank" : undefined} rel={keepGameOpen ? "noopener noreferrer" : undefined}>Open ledger</Link>;
   const [released, setReleased] = useState(0);
   const revealUntil = view?.revealUntil;
   const revealing = between && revealUntil > view?.now && released !== revealUntil;
@@ -275,7 +278,7 @@ function Room({ tableId }) {
           {view.requests.length > 0 && <b>{view.requests.length}</b>}
         </button>}
         {inGame && <h1>{view.name}</h1>}
-        {live && board && <Leaderboard view={view} board={board} />}
+        {live && board && <Leaderboard view={view} board={board} tableId={tableId} />}
         {live && view.playedCards && <CardCounter played={view.playedCards} />}
         {live && !revealing && view.host && <button ref={touchButtonRef} className="table-icon" disabled={!ready}
           aria-label={view.sleeping ? "Resume table" : view.pausedBy ? "Resume game" : "Pause game"}
@@ -288,7 +291,7 @@ function Room({ tableId }) {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d={fullscreen ?
             "M3 8h5V3M16 3v5h5M3 16h5v5M16 21v-5h5" : "M3 9V3h6M15 3h6v6M3 15v6h6M15 21h6v-6"} /></svg>
         </button>}
-        {!live && view?.hasLedger && <Link to={`/ledger/${tableId}`}>Open ledger</Link>}
+        {!live && ledgerLink}
       </header>
       {!inGame && <h1>{view?.name || "Callbreak table"}</h1>}
       {(!view && !error) && <p role="status">Connecting to the table…</p>}
@@ -359,7 +362,7 @@ function Room({ tableId }) {
           )}
         </>
       )}
-      <TableMenu live={inGame} menu={menu} tableId={tableId}>
+      <TableMenu live={inGame} menu={menu} ledgerLink={ledgerLink}>
         {seated && <PlayerSettings preferences={preferences} live={inGame} />}
         {view?.canTakeHost && <button disabled={!ready} onClick={() => command("take-host")}>Take over hosting</button>}
         {!live && view?.sleeping && view.host && <button disabled={!ready} onClick={() => command("resume")}>Resume table</button>}
@@ -424,13 +427,13 @@ function Room({ tableId }) {
   );
 }
 
-function TableMenu({ live, menu, tableId, children }) {
+function TableMenu({ live, menu, ledgerLink, children }) {
   if (!live) return children;
   return <dialog className="table-menu" aria-label="Table controls" ref={menu}
     onClick={event => { if (event.target === menu.current) menu.current.close(); }}>
     <div>
       <header>
-        <Link to={`/ledger/${tableId}`}>Open ledger</Link>
+        {ledgerLink}
         <button onClick={() => menu.current.close()}>Back to game</button>
       </header>
       {children}

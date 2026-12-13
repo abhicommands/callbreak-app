@@ -1,17 +1,18 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { REACTIONS } from "../../../../server/src/services/tableSettings.js";
 
-export function ReactionMenu({ onChoose, player }) {
+export function ReactionMenu({ onChoose, player, mine }) {
   const dialog = useRef(null);
+  const recipient = mine ? "yourself" : player.name;
   return <>
-    <button type="button" className="react-toggle" aria-label={"React to " + player.name}
+    <button type="button" className="react-toggle" aria-label={"React to " + recipient}
       onClick={() => dialog.current.showModal()}>
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="12" cy="12" r="10" fill="currentColor" />
         <path d="M8.5 9v1m7-1v1m-8 4q4.5 6 9 0" fill="none" stroke="#332407" strokeWidth="2" strokeLinecap="round" />
       </svg>
     </button>
-    <dialog ref={dialog} className="reactions" aria-label={"Send a reaction to " + player.name}
+    <dialog ref={dialog} className="reactions" aria-label={"Send a reaction to " + recipient}
       onClick={event => { if (event.target === dialog.current) dialog.current.close(); }}>
       <div>
         <header><strong>{player.name}</strong>

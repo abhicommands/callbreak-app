@@ -762,8 +762,8 @@ export class OnlineTable {
       assert(!last || at - last.at >= 2500, 429, "Please wait before reacting again.");
       const recipient = typeof target === "string" ? occupied(room).find(p => p.id === target) :
         typeof target === "number" && Number.isInteger(target) ? room.seats[target] : null;
-      assert(target === undefined || (recipient && recipient.id !== player.id && !recipient.left),
-        400, "Choose another seated player.");
+      assert(target === undefined || (recipient && !recipient.left),
+        400, "Choose a seated player.");
       const targetId = recipient?.id;
       (room.reactions ??= {})[player.id] = { value: value as string, at, targetId };
       return { room, refresh: false };
