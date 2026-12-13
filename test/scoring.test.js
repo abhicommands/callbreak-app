@@ -71,9 +71,29 @@ test("winner and loser multipliers use strict boundaries and balances carry exac
   run(game, "resolve-game", {});
   assert.deepEqual(getSummary(game).payouts, before);
   const next = run(game, "next-game", {});
-  assert.equal(next.roundInfo[1].dealerId, "4");
+  assert.equal(next.roundInfo[1].dealerId, "2");
+  assert.equal(applyCommand(game, "next-game", {}, 3, true).roundInfo[1].dealerId, "4");
+  assert.deepEqual(applyCommand(game, "next-game", { dealerId: "2" }, 3, true).roundInfo, next.roundInfo);
+  assert.throws(() => run(game, "next-game", { dealerId: "4" }), /Invalid next dealer/);
   assert.deepEqual(getSummary(next).payouts, before);
   assert.deepEqual(getSummary(next).totalsPoints, seats(0, 0, 0, 0));
+});
+
+test("eight and ten calls leave the regular opening order intact across games", () => {
+  const game = create({ startDealerIndex: 3, rulesVersion: 2 });
+  for (const bid of [8, 10]) {
+    run(game, "set-bids", { round: 1, bids: seats(1, bid, 1, 1) });
+    run(game, "resolve-highbid", { round: 1, bidderId: "2", bidderWon: true });
+  }
+  for (let round = 1; round <= 5; round++) {
+    run(game, "set-bids", { round, bids: seats(4, 3, 3, 3) });
+    run(game, "set-actuals", { round, actuals: seats(4, 3, 3, 3) });
+  }
+  run(game, "settle-game", {});
+  const openers = game => Object.values(game.roundInfo).map(info => info.bidderOrder[0]);
+  assert.deepEqual(openers(game), ["1", "2", "3", "4", "1"]);
+  const next = run(game, "next-game", {});
+  assert.deepEqual(openers(next), ["2", "3", "4", "1", "2"]);
 });
 
 test("pregame bench substitutions retain the replaced seat's rotation and balances", () => {

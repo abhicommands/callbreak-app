@@ -101,6 +101,17 @@ const alarmDeadline = (room: Room) => {
 const revealUntil = (deal: Deal | null) => deal?.lastTrick?.automatic ?
   deal.lastTrick.completedAt + TRICK_SWEEP_MS + FINAL_TRICK_MS : 0;
 
+function startingSeats(room: Active, previous: Identity[]) {
+  const seated = occupied(room);
+  if (room.nextOrder) return room.nextOrder.map(id => seated.find(p => p.id === id)!);
+  if (!room.hasLedger) return shuffled(seated) as Player[];
+  if (room.prepared || room.phase === "finished") return seated;
+  // A fresh lobby can refill in any order. Keep returning players in their
+  // previous seats and fill only the vacancies in arrival order.
+  const newcomers = seated.filter(p => !previous.some(old => old.id === p.id));
+  return previous.map(old => seated.find(p => p.id === old.id) ?? newcomers.shift()!);
+}
+
 function appendCard(room: Active, deal: Deal, seat: number, card: string) {
   const hand = deal.hands[seat];
   hand.splice(hand.indexOf(card), 1);
@@ -836,7 +847,6 @@ export class OnlineTable {
     if (action === "settle") {
       assert(room.phase === "finished", 409, "Finish all five deals first.");
       this.ledger.write(id, "settle-game", asObject(value, ["winnerId", "splitTie"]), at);
-      room.nextDealerId = this.ledger.roster().nextDealerId;
       return { room, ledgerChanged: true };
     }
     if (action === "settings") {
@@ -861,11 +871,13 @@ export class OnlineTable {
         this.nextDeal(room, at);
         return { room };
       }
-      const players = room.nextOrder ? room.nextOrder.map(id => occupied(room).find(p => p.id === id)!) :
-        room.prepared || action === "rematch" ? occupied(room) : shuffled(occupied(room)) as Player[];
+      const prior = this.ledger.roster();
+      const previous = prior.players.slice(0, 4);
+      const players = startingSeats(room, previous);
       const practice = players.some(player => player.bot);
-      const dealerId = room.nextDealerId ?? this.ledger.roster().nextDealerId;
-      const dealer = players.findIndex(player => player.id === dealerId);
+      const dealerId = room.nextDealerId ?? prior.nextDealerId;
+      let dealer = players.findIndex(player => player.id === dealerId);
+      if (dealer < 0) dealer = previous.findIndex(player => player.id === prior.nextDealerId);
       delete room.nextOrder;
       delete room.nextDealerId;
       delete room.replacedByBots;

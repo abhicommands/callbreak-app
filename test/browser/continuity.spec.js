@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { devices, expect, test } from "@playwright/test";
 import { localWorker } from "../local-worker.js";
 import { waitFor } from "../wait-for.js";
@@ -112,9 +113,11 @@ test("one ledger keeps manual and online games, identities, history, and balance
     for (const { page } of actors) await expect(page.getByRole("region", { name: "Your hand" }).getByText("13 cards")).toBeVisible();
     await waitFor(() => actors.every(({ view }) => view?.phase === "bidding"));
     const { seats, dealer } = actors[0].view;
-    expect(seats[dealer].id).toBe(manual.summary.settlement.ranking.at(-1).id);
+    expect(seats[dealer].id).toBe(manual.game.roundInfo[5].bidderOrder[0]);
     await playOnlineGame(worker.origin, id, actors);
     await expect(owner.getByRole("region", { name: "Game results" })).toBeVisible({ timeout: 10_000 });
+    const onlineBidderOrder = actors[0].view.scores.game.roundInfo[1].bidderOrder;
+    const sideRecord = await read("history/2-1");
     if (process.env.TABLE_SCREENSHOTS) await owner.screenshot({ path: `.tooling/screens/${info.project.name}-finish.png`, scale: "css" });
     await owner.getByRole("link", { name: "Open ledger" }).first().tap();
     await expect(owner).toHaveURL(ledgerUrl);
@@ -124,13 +127,36 @@ test("one ledger keeps manual and online games, identities, history, and balance
       await owner.getByLabel("Past game").selectOption(gameId);
       const article = owner.locator(".game-record");
       await expect(article.getByRole("heading", { name: new RegExp("^Game " + number + " ·") })).toBeVisible();
-      await expect(article.getByRole("table", { name: "Scorecard" }).locator("tbody tr")).toHaveCount(round);
+      const scorecard = article.getByRole("table", { name: "Scorecard" });
+      await expect(scorecard.locator("tbody tr")).toHaveCount(round);
+      if (round === 5) {
+        expect(await scorecard.locator("thead th").evaluateAll(headers =>
+          headers.map(({ dataset }) => dataset.playerId))).toEqual(onlineBidderOrder);
+      } else {
+        await expect(scorecard.locator("thead th").first()).toHaveAttribute("data-player-id", sideRecord.bidderId);
+      }
       await article.getByRole("button", { name: "Game Log" }).tap();
       const log = owner.getByRole("dialog", { name: `Game ${number} log` });
       await expect(log.getByRole("table", { name: `Round ${round} cards` }).getByRole("row")).toHaveCount(5);
       await expect(log.locator(".record-card")).toHaveCount(52);
       await expect(log.locator("[data-won]")).toHaveCount(13);
       await expect(log.locator("[data-led]")).toHaveCount(13);
+      const logDownload = owner.waitForEvent("download");
+      await log.getByRole("button", { name: "Export game log as JSON" }).tap();
+      const download = await logDownload;
+      expect(download.suggestedFilename()).toBe(`callbreak-game-${number}.json`);
+      const downloadPath = await download.path();
+      const gameLog = JSON.parse(await readFile(downloadPath, "utf8"));
+      expect(gameLog).toMatchObject({
+        format: "callbreak-game-log",
+        version: 1,
+        gameNumber: number,
+        gameType: round === 5 ? "regular" : "eight-bid",
+      });
+      expect(gameLog.rounds).toHaveLength(round === 5 ? 5 : 1);
+      expect(gameLog.rounds[0].tricks).toHaveLength(13);
+      expect(gameLog.rounds[0].tricks.flatMap(({ plays }) => plays)).toHaveLength(52);
+      expect(JSON.stringify(gameLog)).not.toMatch(/seriesId|token|credential|balance/i);
       if (round === 5) {
         const portrait = owner.viewportSize();
         await owner.setViewportSize({ width: 844, height: 390 });
@@ -168,7 +194,7 @@ test("one ledger keeps manual and online games, identities, history, and balance
     await expect(owner.getByText("Game 4", { exact: true }).first()).toBeVisible();
     const resumed = await read("snapshot");
     expect(resumed.game.players).toEqual(manual.game.players);
-    expect(resumed.game.roundInfo[1].dealerId).toBe(online.summary.settlement.ranking.at(-1).id);
+    expect(resumed.game.roundInfo[1].dealerId).toBe(online.game.roundInfo[5].bidderOrder[0]);
     expect(resumed.summary.payouts).toEqual(online.summary.payouts);
     expect((await read("history")).games.map((entry) => entry.gameId)).toEqual(["1", "2", "2-1", "3"]);
     await owner.getByRole("button", { name: "View Game History", exact: true }).tap();

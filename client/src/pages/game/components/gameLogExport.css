@@ -1,0 +1,15 @@
+.ledger-page .game-log[open] header { gap: 6px; }
+.ledger-page .game-log button.log-export {
+  margin-left: auto;
+  flex: none;
+  width: 68px;
+  gap: 4px;
+  font-size: .8rem;
+  font-weight: 700;
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  .ledger-page dialog.game-log[open] nav { margin-right: 124px; }
+}
+@media (max-height: 460px) and (orientation: landscape) and (max-width: 550px) {
+  .ledger-page dialog.game-log[open] nav { grid-row: 2; justify-self: center; margin-right: 0; }
+}

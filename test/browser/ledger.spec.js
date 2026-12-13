@@ -90,9 +90,11 @@ test("mobile editor and independent viewer follow the same ledger", async ({ bro
     await bid(1, [4, 2, 2, 2]);
     await expect(totalRows(viewer)).toHaveCount(5);
     await expect(totalRows(viewer).first()).toHaveAttribute("data-status", "BIDS_SET");
-    await expect(totalRows(viewer).first().locator("td")).toHaveText(["4", "2", "2", "2"]);
+    expect(await scorecard(viewer).locator("thead th").evaluateAll(headers =>
+      headers.map(({ dataset }) => dataset.playerId))).toEqual(["2", "3", "4", "1"]);
+    await expect(totalRows(viewer).first().locator("td")).toHaveText(["2", "2", "2", "4"]);
     await actual(1, [5, 2, 3, 3]);
-    await expect(totalRows(viewer).first().locator("td")).toHaveText(["4.1", "2.0", "2.1", "2.1"]);
+    await expect(totalRows(viewer).first().locator("td")).toHaveText(["2.0", "2.1", "2.1", "4.1"]);
     await bid(2, [4, 1, 1, 1]);
     await expect(totalRows(viewer).nth(1)).toHaveAttribute("data-status", "AUTO_AWARDED");
     await bid(3, [4, 2, 2, 2]);
@@ -122,6 +124,8 @@ test("mobile editor and independent viewer follow the same ledger", async ({ bro
     await actual(3, [3, 4, 3, 3]);
     await expect(playerTotals(viewer, 1)).toHaveAttribute("data-confirmed", "5.6");
     await expect(playerTotals(viewer, 1)).toHaveText("6.6");
+    await expect(totalRows(viewer).nth(2).locator('[data-player-id="1"]')).toHaveText("-4.0");
+    await expect(scorecard(viewer).locator("[data-ring]")).toHaveCount(0);
     await actual(4, [4, 3, 3, 3]);
 
     for (const page of [editor, viewer]) {

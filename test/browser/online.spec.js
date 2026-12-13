@@ -266,12 +266,15 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     await expect(table(sideLeader).getByText("Your turn to play")).toBeVisible();
     await expect(table(sideLeader).locator('[data-seat="south"] [aria-label="Dealer"]')).toBeVisible();
     const callerName = await table(sideLeader).locator('[data-seat="south"] .seat-name strong').textContent();
+    const callerId = await table(sideLeader).locator('[data-seat="south"]').getAttribute("data-player-id");
     await expect(table(host).locator(".match-status")).toContainText("8 bid · " + callerName);
 
     await expect(table(host).locator(".seat-points")).toHaveCount(0);
     await host.getByRole("button", { name: "Scores", exact: true }).tap();
     const side = host.getByRole("dialog", { name: "Live scores" });
     await expect(side.getByRole("table", { name: "Scorecard" }).locator("thead th")).toHaveCount(4);
+    await expect(side.getByRole("table", { name: "Scorecard" }).locator("thead th").first())
+      .toHaveAttribute("data-player-id", callerId);
     await expect(side.getByRole("table", { name: "Scorecard" }).locator("tbody tr")).toHaveCount(1);
     await expect(side.getByRole("table", { name: "Scorecard" }).locator("tbody tr td")).toHaveCount(4);
     await host.getByRole("button", { name: "Close scores" }).tap();

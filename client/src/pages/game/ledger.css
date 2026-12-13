@@ -194,7 +194,6 @@
   font: bold 1.18rem/1.02 Georgia,serif;
 }
 .record-card > span { font-size: 1.45rem; }
-.record-card[data-red] { color: #ba2331; }
 .record-card[data-led] { background: #ffe8ad; border-color: #ce9a35; }
 .record-card[data-won] { box-shadow: inset 0 0 0 2px #148046; border-color: #148046; }
 @media (min-width: 761px) {

@@ -50,12 +50,9 @@
 .paper-table th:nth-child(4n+2) .paper-avatar { color: #354163; background: #c7cff4; }
 .paper-table th:nth-child(4n+3) .paper-avatar { color: #174138; background: #a1dbc7; }
 .paper-table th:nth-child(4n) .paper-avatar { color: #6a302e; background: #f1b9aa; }
-.paper-call { position: absolute; right: 10%; top: 9%; color: white; background: #8a4a1a; border-radius: 15px; padding: 2px 5px; }
+.paper-call { position: absolute; right: 10%; top: 9%; color: white; background: #8a4a1a; border-radius: 4px; padding: 2px 5px; }
 .paper-table td { height: clamp(34px,min(12.2cqw,7.3dvh),58px); border-top: 1px solid var(--rule); }
-.score-ink { position: relative; display: inline-block; font: italic 600 clamp(18px,6.2cqw,28px) Georgia,serif; }
-.score-ink[data-ring]::after {
-  content: ""; position: absolute; inset: -.12em -.32em; border: 2px solid var(--pen-red); border-radius: 55% 47% 53% 49%; rotate: -10deg;
-}
+.score-ink { font: italic 600 clamp(18px,6.2cqw,28px) Georgia,serif; }
 .score-ink[data-missed] { color: var(--pen-red); }
 .paper-bid { font-size: clamp(13px,4.6cqw,18px); opacity: .69; font-weight: 600; }
 .paper-table tfoot td { color: inherit; border-top: 2px solid var(--rule); background: var(--heading-paper); font-size: clamp(17px,5.7cqw,27px); font-weight: 700; }
@@ -70,5 +67,4 @@
   .online-in-game .paper-table th { padding-block: 4px; font-size: 12px; }
   .online-in-game .paper-table td { height: clamp(23px,9.4dvh,39px); }
   .online-in-game :is(.score-ink,.paper-table tfoot td) { font-size: clamp(14px,5dvh,20px); }
-  .online-in-game .score-ink[data-ring]::after { border-width: 1.5px; inset-block: -.02em; }
 }

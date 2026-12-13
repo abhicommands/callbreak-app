@@ -27,7 +27,7 @@ const fields: Record<string, string[]> = {
   "cancel-highbid": ["round"],
   "resolve-game": [],
   "settle-game": ["winnerId", "splitTie"],
-  "next-game": [],
+  "next-game": ["dealerId"],
   "reorder-players": ["newOrder", "startDealerId"],
   substitute: ["outgoingPlayerId", "incomingPlayerId", "incomingName"],
   settings: ["autoAwardEnabled"],

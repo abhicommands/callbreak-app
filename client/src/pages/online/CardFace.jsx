@@ -1,14 +1,21 @@
 import React from "react";
 
 const paths = {
-  S: "M12 1C9 5 1 9 1 15c0 6 7 7 10 2-.2 2.3-1 4.4-3.3 6h8.6C14 21.4 13.2 19.3 13 17c3 5 10 4 10-2C23 9 15 5 12 1Z",
+  S: "M12 .3C10 3.7.7 9.5.7 14.7c0 5.4 6.7 7.4 10.2 2.2-.5 3-1.8 5-4.4 6.5h11c-2.6-1.5-3.9-3.5-4.4-6.5 3.5 5.2 10.2 3.2 10.2-2.2C23.3 9.5 14 3.7 12 .3Z",
   H: "M12 23C10 19 1 14 1 7.8 1 1 9-1 12 5c3-6 11-4 11 2.8C23 14 14 19 12 23Z",
   D: "M12 0 22 12 12 24 2 12Z",
-  C: "M11 17C6 23-1 19 1 13c1-3 4-4 7-3C3 4 9 1 12 1s9 3 4 9c3-1 6 0 7 3 2 6-5 10-10 4 .2 2.4 1.2 4.5 3.6 6H7.4C9.8 21.5 10.8 19.4 11 17Z",
+  C: "M10.8 10h2.4v5c0 4 1.3 6.4 4.1 8.5H6.7c2.8-2.1 4.1-4.5 4.1-8.5Z",
 };
 
-function Suit({ suit, ...props }) {
-  return <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {...props}><path d={paths[suit]} /></svg>;
+export function Suit({ suit, ...props }) {
+  return <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {...props}>
+    <path d={paths[suit]} />
+    {suit === "C" && <>
+      <circle cx="12" cy="5.8" r="5.6" />
+      <circle cx="6" cy="14.5" r="5.6" />
+      <circle cx="18" cy="14.5" r="5.6" />
+    </>}
+  </svg>;
 }
 
 const pair = (y) => [[32, y], [68, y]];
@@ -42,7 +49,7 @@ function Court({ rank }) {
 export default function CardFace({ card }) {
   const suit = card[0];
   const rank = card.slice(1);
-  const corner = <span className="card-rank">{rank}<Suit suit={suit} /></span>;
+  const corner = <span className="card-rank" data-ten={rank === "10" || undefined}><b>{rank}</b><Suit suit={suit} /></span>;
   return <>
     {corner}
     {spots[rank] ? <span className="pip-field" aria-hidden="true">

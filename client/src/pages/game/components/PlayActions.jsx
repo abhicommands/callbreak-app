@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { nextDealerIdFor } from "../../../../../server/src/services/gameService.js";
 import { editorStorageKey } from "../../../api.js";
 import { SettingsFields } from "../../online/TableSettings.jsx";
 import { readTableSettings } from "../../online/readTableSettings.js";
@@ -16,8 +17,8 @@ function NextGame({ game, ownerId, busy, start, nextPlayerId }) {
     return game.players.map((player) => player.bot ? bench.shift()?.id ?? player.id : player.id);
   });
   const [dealer, setDealer] = useState(() => {
-    const next = game.lastSettlementResult?.ranking.at(-1)?.id ?? game.roundInfo[1].dealerId;
-    return Math.max(0, seats.indexOf(next));
+    const next = nextDealerIdFor(game);
+    return Math.max(0, game.players.findIndex(player => player.id === next));
   });
 
   function changeMode(value) {

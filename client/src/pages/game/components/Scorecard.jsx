@@ -12,8 +12,6 @@ function Player({ player, call }) {
   </th>;
 }
 
-// Preserve seat order as points change. Former players keep their own column
-// if a substitution would otherwise hide points from earlier in the game.
 function Notebook({ players, caller, children, totals, leaders = [] }) {
   return <div className="notebook">
     <div className="paper-scroll">
@@ -33,10 +31,11 @@ function Notebook({ players, caller, children, totals, leaders = [] }) {
 }
 
 export function CallScorecard({ players, caller, outcome }) {
-  return <Notebook players={players} caller={caller}>
-    <tr>{players.map(({ id, wins }) => <td key={id} data-player-id={id}>
-      <span className="score-ink" data-ring={id === caller?.id || undefined}
-        data-missed={id === caller?.id && outcome === "LOSS" || undefined}>
+  const first = players.findIndex(player => player.id === caller?.id);
+  const ordered = first > 0 ? [...players.slice(first), ...players.slice(0, first)] : players;
+  return <Notebook players={ordered} caller={caller}>
+    <tr>{ordered.map(({ id, wins }) => <td key={id} data-player-id={id}>
+      <span className="score-ink" data-missed={id === caller?.id && outcome === "LOSS" || undefined}>
         {wins ?? (id === caller?.id && outcome ? outcome === "WIN" ? "✓" : "×" : "–")}
       </span>
     </td>)}</tr>
@@ -45,8 +44,12 @@ export function CallScorecard({ players, caller, outcome }) {
 
 export default function Scorecard({ game, summary, board, round }) {
   const live = board?.rows;
-  const roster = live ? [...live].sort((a, b) => (a.seat ?? Infinity) - (b.seat ?? Infinity)) :
+  const roster = live ? [...live] :
     [...game.players, ...game.inactivePlayers.filter(({ id }) => summary.scoredPlayerIds?.includes(id))];
+  // Keep the opening order fixed as scores change. Substitutes get separate columns.
+  const opening = new Map(game.roundInfo[1].bidderOrder.map((id, index) => [id, index]));
+  const column = player => opening.get(player.id) ?? opening.size + (player.seat ?? 4);
+  roster.sort((a, b) => column(a) - column(b));
   const players = roster.map(player => {
     const confirmed = summary.totalsPoints[player.id] ?? 0;
     const total = player.points ?? (game.mode !== "online" ? summary.projectedPoints?.[player.id] : null) ?? confirmed;
@@ -59,20 +62,18 @@ export default function Scorecard({ game, summary, board, round }) {
     {Array.from({ length: game.rounds }, (_, i) => {
       const deal = game.roundData[i + 1];
       const current = live && round === i + 1;
-      const cells = players.map(({ id, bid, deal: score, wins }) => {
-        const value = deal?.points?.[id] ?? (current ? score : null);
-        const call = current ? bid : deal?.bids?.[id];
-        const pending = value == null && call != null;
-        return { id, value, pending, call, wins };
-      });
-      const high = Math.max(...cells.map(cell => cell.value ?? -Infinity));
       return <tr key={i} data-status={game.highBid?.round === i + 1 ? "HIGH_BID" : deal?.status}>
-        {cells.map(({ id, value, pending, call, wins }) =>
-          <td key={id} data-player-id={id} data-pending={pending || undefined}>
+        {players.map(({ id, bid, deal: score, wins }) => {
+          const value = deal?.points?.[id] ?? (current ? score : null);
+          const call = current ? bid : deal?.bids?.[id];
+          const pending = value == null && call != null;
+          return <td key={id} data-player-id={id} data-pending={pending || undefined}>
             {pending ? <span className="paper-bid">{current && wins != null ? wins + " / " : ""}{call}</span> :
-              value != null && <span className="score-ink" data-missed={value < 0 || undefined}
-                data-ring={value === high && high > 0 || undefined}>{points(value)}</span>}
-          </td>)}
+              value != null && <span className="score-ink" data-missed={value < 0 || undefined}>
+                {points(value)}
+              </span>}
+          </td>;
+        })}
       </tr>;
     })}
   </Notebook>;

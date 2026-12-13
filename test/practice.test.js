@@ -8,7 +8,7 @@ import { waitFor } from "./wait-for.js";
 
 const hex = bytes => randomBytes(bytes).toString("hex");
 
-test("three bots finish a practice game without changing the group's outstanding balances",
+test("three bots finish a practice game without changing the group's outstanding balances @extended",
   { timeout: 150_000 }, async t => {
     const worker = await localWorker();
     t.after(() => worker.dispose());
@@ -156,9 +156,10 @@ test("three bots finish a practice game without changing the group's outstanding
     assert.equal(host.view.phase, "finished");
     assert.equal(host.view.nextDealAt, undefined);
     if (host.view.scores.summary.pendingTie.length) await act("settle", { splitTie: true });
-    const lastPlace = host.view.scores.summary.settlement.ranking.at(-1).id;
+    const [nextDealer, nextBidder] = host.view.scores.game.roundInfo[5].bidderOrder;
     await advance("rematch");
-    assert.equal(host.view.seats[host.view.regularDealer].id, lastPlace);
+    assert.equal(host.view.seats[host.view.regularDealer].id, nextDealer);
+    assert.equal(host.view.scores.game.roundInfo[1].bidderOrder[0], nextBidder);
     assert.equal(host.view.scores.game.practice, true);
     assert.equal(host.view.scores.game.displayNumber, 5);
     const archived = await request(ledger + "/history/2", phone);

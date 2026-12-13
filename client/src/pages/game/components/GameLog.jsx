@@ -1,9 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ledgerPath, request } from "../../../api.js";
-
-const suits = {
-  S: ["♠", "spades"], H: ["♥", "hearts"], C: ["♣", "clubs"], D: ["♦", "diamonds"],
-};
+import { gameLogExport, suits } from "./gameLogExport.js";
+import "./gameLogExport.css";
 
 function TrickCard({ trick, seat, player }) {
   const index = trick.plays.findIndex((play) => play.seat === seat);
@@ -14,15 +12,26 @@ function TrickCard({ trick, seat, player }) {
   const caller = play.name || player.name;
   const description = [caller, rank + " of " + suit, index === 0 && "lead", winner && "winner"].filter(Boolean).join(", ");
   return <td aria-label={description} title={description}>
-    <span className="record-card" data-won={winner || undefined} data-led={index === 0 || undefined}
-      data-red={["H", "D"].includes(play.card[0]) || undefined}>
+    <span className="record-card" data-suit={play.card[0]} data-won={winner || undefined} data-led={index === 0 || undefined}>
       {rank}<span>{pip}</span>
     </span>
     {caller !== player.name && <small>{caller}</small>}
   </td>;
 }
 
-function LogViewer({ logs, number, onClose }) {
+function downloadLog(record) {
+  const data = gameLogExport(record);
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.download = `callbreak-game-${data.gameNumber}.json`;
+  link.href = url;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function LogViewer({ record, onClose }) {
+  const { logs } = record;
+  const number = record.displayNumber ?? record.gameIndex;
   const [index, setIndex] = useState(logs.length - 1);
   const dialog = useRef(null);
   const deal = logs[index];
@@ -36,6 +45,13 @@ function LogViewer({ logs, number, onClose }) {
     onCancel={onClose}>
     <header>
       <strong>Game {number} · Game Log</strong>
+      <button type="button" className="log-export" aria-label="Export game log as JSON"
+        title="Download all completed rounds as JSON" onClick={() => downloadLog(record)}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none"
+          stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+        </svg>JSON
+      </button>
       <button type="button" aria-label="Close game log" onClick={onClose}>×</button>
     </header>
     <nav aria-label="Log rounds">
@@ -64,7 +80,7 @@ export default function GameLog({ record, currentGame }) {
   const [opened, setOpened] = useState(null);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
-  const { seriesId, gameId, displayNumber, gameIndex } = record ?? currentGame;
+  const { seriesId, gameId } = record ?? currentGame;
   const hasLog = record ? record.logs?.length : Object.values(currentGame.roundData).some((deal) => deal.status === "PLAYED");
   if (!hasLog) return null;
 
@@ -72,8 +88,8 @@ export default function GameLog({ record, currentGame }) {
     setLoading(true);
     setMessage("");
     try {
-      const { logs } = record ?? await request(ledgerPath(seriesId) + "/history/" + gameId);
-      if (logs?.length) setOpened(logs);
+      const selected = record ?? await request(ledgerPath(seriesId) + "/history/" + gameId);
+      if (selected.logs?.length) setOpened(selected);
       else setMessage("Card history isn’t available for this game.");
     } catch (error) {
       setMessage(error.message);
@@ -85,6 +101,6 @@ export default function GameLog({ record, currentGame }) {
   return <>
     <button className="ledger-primary" disabled={loading} onClick={viewLog}>Game Log</button>
     {message && <p role="status">{message}</p>}
-    {opened && <LogViewer logs={opened} number={displayNumber ?? gameIndex} onClose={() => setOpened(null)} />}
+    {opened && <LogViewer record={opened} onClose={() => setOpened(null)} />}
   </>;
 }

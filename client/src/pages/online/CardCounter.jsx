@@ -1,4 +1,5 @@
 import React, { useRef } from "react";
+import { Suit } from "./CardFace.jsx";
 import touchButtonRef from "./touchButtonRef.js";
 
 const suits = { S: "♠", H: "♥", C: "♣", D: "♦" };
@@ -21,11 +22,11 @@ export default function CardCounter({ played }) {
           <button type="button" className="board-close" aria-label="Close counter" onClick={() => dialog.current.close()}>×</button>
         </header>
         {Object.entries(suits).map(([suit, symbol]) =>
-          <div key={suit} className="counter-suit" data-red={suit === "H" || suit === "D" || undefined}>
+          <div key={suit} className="counter-suit" data-suit={suit}>
             {ranks.map(rank => {
               const played = used.has(suit + rank);
               return <span className="counter-card" key={rank} data-played={played || undefined}
-                aria-label={rank + symbol + (played ? " played" : " remaining")}>{rank}<span>{symbol}</span></span>;
+                aria-label={rank + symbol + (played ? " played" : " remaining")}>{rank}<Suit suit={suit} /></span>;
             })}
           </div>)}
       </div>

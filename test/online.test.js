@@ -261,7 +261,7 @@ function harness(t, origin) {
   return { id, path, ledger, recovery, players, actor, request, command, apply, setup, join, bidAll, playDeal };
 }
 
-test("four authenticated players rebid the same cards, recover seats, substitute, and populate a restorable ledger", { timeout: 120_000 }, async (t) => {
+test("four authenticated players rebid the same cards, recover seats, substitute, and populate a restorable ledger @extended", { timeout: 120_000 }, async (t) => {
   const worker = await localWorker();
   t.after(() => worker.dispose());
   await worker.start();
@@ -446,6 +446,9 @@ test("four authenticated players rebid the same cards, recover seats, substitute
   assert.equal(completed.game.settlementSkipped, true);
   await game.apply(recoveredHost, "rematch");
   assert.equal(recoveredHost.view.gameIndex, 2);
+  const [nextDealer, nextBidder] = completed.game.roundInfo[5].bidderOrder;
+  assert.equal(recoveredHost.view.seats[recoveredHost.view.regularDealer].id, nextDealer);
+  assert.equal(recoveredHost.view.seats[recoveredHost.view.turn].id, nextBidder);
   assert.equal(recoveredHost.view.hand.length, 13);
   const history = await game.request(`${game.ledger}/history`);
   assert.equal(history.data.currentGameId, "2");
@@ -534,7 +537,7 @@ test("watching an idle table does not keep it alive", { timeout: 30_000 }, async
   assert.ok([404, 410].includes(response.status));
 });
 
-test("reserved offline seats can start, time out, reconnect and explicitly pause or resume", { timeout: 40_000 }, async (t) => {
+test("reserved offline seats can start, time out, reconnect and explicitly pause or resume @extended", { timeout: 40_000 }, async (t) => {
   const worker = await localWorker();
   t.after(() => worker.dispose());
   await worker.start();
@@ -651,7 +654,7 @@ test("a recurring group switches modes, keeps member IDs, confirms payments once
   assert.deepEqual(history.data.ledger.game.payments, paid.game.payments);
 });
 
-test("a sleeping table keeps its hand, elects the first returner, and seats four friends on the same ledger", { timeout: 110_000 }, async t => {
+test("a sleeping table keeps its hand, elects the first returner, and seats four friends on the same ledger @extended", { timeout: 110_000 }, async t => {
   const worker = await localWorker();
   t.after(() => worker.dispose());
   await worker.start();
@@ -689,6 +692,7 @@ test("a sleeping table keeps its hand, elects the first returner, and seats four
   }
   await game.apply(b, "start");
   assert.equal(b.view.gameIndex, 2);
+  assert.deepEqual(b.view.seats.map(p => p.name), [d, c, b, visitor].map(p => p.name));
   for (const p of b.view.seats.filter(p => p.name !== visitor.name)) assert.equal(p.id, ids[p.name]);
   assert.ok(b.view.scores.game.inactivePlayers.some(p => p.id === ids.Host));
   assert.equal((await game.request(game.ledger + "/history/1")).status, 200);
@@ -697,7 +701,7 @@ test("a sleeping table keeps its hand, elects the first returner, and seats four
   assert.deepEqual(owner.view.hand, []);
 });
 
-test("a seated guest can take over a paused game after the host disconnects", { timeout: 110_000 }, async t => {
+test("a seated guest can take over a paused game after the host disconnects @extended", { timeout: 110_000 }, async t => {
   const worker = await localWorker();
   t.after(() => worker.dispose());
   await worker.start();
@@ -766,7 +770,7 @@ test("a substitute plays the remaining hand for its bidder and scores their own 
   assert.equal(sub.view.seats.filter(Boolean).length, 1);
 });
 
-test("first returning friend hosts the next lobby after a completed game and carries balances forward", { timeout: 150_000 }, async t => {
+test("first returning friend hosts the next lobby after a completed game and carries balances forward @extended", { timeout: 150_000 }, async t => {
   const worker = await localWorker();
   t.after(() => worker.dispose());
   await worker.start();
@@ -782,7 +786,9 @@ test("first returning friend hosts the next lobby after a completed game and car
   }
   if (a.view.scores.summary.pendingTie.length) await game.apply(a, "settle", { value: { splitTie: true } });
   const balances = a.view.scores.summary.payouts;
+  const openingSeat = a.view.seats.findIndex(p => p.id === a.view.scores.game.roundInfo[1].bidderOrder[0]);
   const e = game.actor("E");
+  const returning = a.view.seats.map(p => p.name === a.name ? e.name : p.name);
   await e.connect();
   for (const p of game.players) p.socket.close();
   await waitFor(() => e.view.sleeping, 72_000);
@@ -796,6 +802,8 @@ test("first returning friend hosts the next lobby after a completed game and car
   await game.apply(b, "settings", { value: { bidSeconds: 0, playSeconds: 0, weights: [5, 10, 15] } });
   await game.apply(b, "start");
   const second = b.view.scores;
+  assert.deepEqual(b.view.seats.map(p => p.name), returning);
+  assert.equal(b.view.turn, (openingSeat + 1) % 4);
   for (const [id, amount] of Object.entries(balances)) assert.equal(second.summary.payouts[id], amount);
   assert.deepEqual(second.game.settlementConfig.weights, [5, 10, 15]);
   assert.deepEqual((await game.request(game.ledger + "/history/1")).data.ledger.summary.payouts, balances);

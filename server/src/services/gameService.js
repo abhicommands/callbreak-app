@@ -56,6 +56,12 @@ export function highBidResult(bid, won, remaining) {
   return null;
 }
 
+// The first bidder on the last regular deal becomes the next game's
+// dealer. This advances the opener one seat even after a series of high calls.
+export function nextDealerIdFor(game) {
+  return game.roundInfo[game.rounds].bidderOrder[0];
+}
+
 function requireName(value) {
   assert(typeof value === "string" && value.trim().length > 0 && value.trim().length <= 80,
     400, "Names must be between 1 and 80 characters.");
@@ -555,8 +561,12 @@ export function applyCommand(game, action, payload, at, restoring = false) {
   }
   if (action === "next-game") {
     assert(game.settlementApplied, 409, "Settle the game before starting the next one.");
-    const dealer = game.lastSettlementResult.ranking.at(-1);
-    return newGame(game.seriesId, game.gameIndex + 1, game, dealer.id, at);
+    // Original backups omitted the dealer and used last place. Replaying
+    // those events must preserve the original bidding order and tie breaks.
+    const dealerId = restoring && payload.dealerId === undefined
+      ? game.lastSettlementResult.ranking.at(-1).id : nextDealerIdFor(game);
+    assert(payload.dealerId === undefined || payload.dealerId === dealerId, 400, "Invalid next dealer.");
+    return newGame(game.seriesId, game.gameIndex + 1, game, dealerId, at);
   }
   assert(Object.hasOwn(actions, action), 400, "Unknown ledger command.");
   assert(!game.settlementApplied || ["resolve-game", "settle-game"].includes(action), 409, "The game has already been settled.");

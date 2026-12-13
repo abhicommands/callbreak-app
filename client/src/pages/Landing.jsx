@@ -8,8 +8,7 @@ export default function Landing() {
     <section className="welcome-felt">
       <div className="fan" aria-hidden="true">
         {["C10", "DJ", "SQ", "HK", "SA"].map((card, index) =>
-          <span key={card} className="playing-card" style={{ "--index": index - 2,
-            color: index % 2 ? "#ba2533" : "#14262c" }}><CardFace card={card} /></span>)}
+          <span key={card} className="playing-card" data-suit={card[0]} style={{ "--index": index - 2 }}><CardFace card={card} /></span>)}
       </div>
       <div className="welcome-copy">
         <div className="suit-rule" aria-hidden="true">♠ <i>♥</i> ♣ <i>♦</i></div>

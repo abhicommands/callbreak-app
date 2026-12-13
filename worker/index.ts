@@ -5,6 +5,7 @@ import {
   getSummary,
   historyEntries,
   historyFor,
+  nextDealerIdFor,
   upgradeHistory,
   publicGame,
 } from "../server/src/services/gameService.js";
@@ -16,7 +17,7 @@ import {
 import { OnlineTable, TABLE_KEY, TABLE_ROUTE } from "./onlineTable";
 
 interface Env {
-  LEDGER: DurableObjectNamespace<CallbreakLedger>;
+  LEDGER: DurableObjectNamespace<GameLedger>;
   LEDGER_IDLE_SECONDS?: string;
 }
 
@@ -43,14 +44,14 @@ function parseGame(data: string): Game {
   return JSON.parse(data);
 }
 
-export class CallbreakLedger extends DurableObject<Env> {
+export class GameLedger extends DurableObject<Env> {
   private table: OnlineTable = new OnlineTable(this.ctx, {
     exists: () => Boolean(this.findLedger()),
     roster: () => {
       const row = this.findLedger();
       if (!row) return { gameIndex: 0, players: [], closed: false };
       const game = parseGame(row.game);
-      const nextDealerId = getSummary(game).settlement?.ranking.at(-1)?.id;
+      const nextDealerId = nextDealerIdFor(game);
       return { gameIndex: game.gameIndex, nextDealerId, players: [...game.players, ...game.inactivePlayers],
         closed: Boolean(game.settlementApplied || ("closedAt" in game && game.closedAt) || ("settlementSkipped" in game && game.settlementSkipped)) };
     },
@@ -546,6 +547,7 @@ export class CallbreakLedger extends DurableObject<Env> {
             }
           }
           if (game !== active) this.archive(active);
+          if (action === "next-game") fields.dealerId = game.roundInfo[1].dealerId;
           this.recordEvent({ revision, action, payload: fields, at });
           this.sql.exec("UPDATE ledger SET revision = ?, game = ? WHERE id = 1", revision, JSON.stringify(game));
         }

@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FINAL_CARD_INTERVAL_MS, FINAL_TRICK_MS, seatPosition, TRICK_SWEEP_MS } from "../../../../server/src/services/callbreakCards.js";
 import CardFace from "./CardFace.jsx";
+import BotPortrait from "./BotPortrait.jsx";
 import { Reaction, ReactionMenu } from "./Reactions.jsx";
 import { useTableAudio } from "./tableAudio.js";
 import { ScoreTable } from "./Leaderboard.jsx";
@@ -16,8 +17,7 @@ function PlayingCard({ card, pending, playable, highlighted, selected, onSelect,
   const drag = useRef(null);
   const buttonRef = useRef(null);
   const suppressClick = useRef(false);
-  const color = card[0] === "H" || card[0] === "D" ? " playing-card-red" : "";
-  const className = `playing-card${color}${highlighted ? " playing-card-legal" : ""}`;
+  const className = "playing-card" + (highlighted ? " playing-card-legal" : "");
   const content = <CardFace card={card} />;
 
   // A timeout, pause or seat change can disable a captured button before
@@ -48,9 +48,11 @@ function PlayingCard({ card, pending, playable, highlighted, selected, onSelect,
     const hand = button.closest(".match-hand").getBoundingClientRect();
     const bounds = button.closest(".match-layout").getBoundingClientRect();
     const start = button.getBoundingClientRect();
+    const transform = getComputedStyle(button).transform;
+    const lift = transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
     drag.current = {
       x: event.clientX, y: event.clientY, id: event.pointerId, active: false,
-      landscape: hand.left >= area.right, area, start, bounds,
+      landscape: hand.left >= area.right, area, start, bounds, lift,
     };
     button.setPointerCapture(event.pointerId);
   }
@@ -58,14 +60,16 @@ function PlayingCard({ card, pending, playable, highlighted, selected, onSelect,
   function move(event) {
     const current = drag.current;
     if (event.pointerId !== current?.id) return;
-    const { x, y, start, bounds } = current;
+    const { x, y, start, bounds, lift } = current;
     const dx = event.clientX - x, dy = event.clientY - y;
     if (!current.active && Math.hypot(dx, dy) < 9) return;
     current.active = true;
     const button = event.currentTarget;
     button.classList.add("playing-card-drag");
-    const left = Math.max(bounds.left - start.left + 3, Math.min(bounds.right - start.right - 3, dx));
-    const top = Math.max(bounds.top - start.top + 3, Math.min(bounds.bottom - start.bottom - 3, dy));
+    // Keep the 1.12x drag preview inside the table and preserve the initial lift.
+    const padX = start.width * .06, padY = start.height * .06;
+    const left = Math.max(bounds.left - start.left + padX, Math.min(bounds.right - start.right - padX, dx));
+    const top = lift + Math.max(bounds.top - start.top + padY, Math.min(bounds.bottom - start.bottom - padY, dy));
     button.style.setProperty("--drag-x", left + "px");
     button.style.setProperty("--drag-y", top + "px");
   }
@@ -91,11 +95,11 @@ function PlayingCard({ card, pending, playable, highlighted, selected, onSelect,
   }
 
   return onPlay
-    ? <button ref={buttonRef} className={className} type="button" aria-label={label} aria-pressed={selected} aria-busy={pending || undefined} disabled={!playable}
+    ? <button ref={buttonRef} className={className} data-suit={card[0]} type="button" aria-label={label} aria-pressed={selected} aria-busy={pending || undefined} disabled={!playable}
       style={style} onPointerDown={grab} onPointerMove={move} onPointerUp={event => finish(event, true)}
       onLostPointerCapture={event => finish(event, false)} onPointerCancel={event => finish(event, false)}
       onClick={(event) => { if (!suppressClick.current || event.detail === 0) onSelect(event.currentTarget.getBoundingClientRect()); }}>{content}</button>
-    : <span className={className} data-card={card} role="img" aria-label={label}>{content}</span>;
+    : <span className={className} data-card={card} data-suit={card[0]} role="img" aria-label={label}>{content}</span>;
 }
 
 function TurnClock({ clock, serverOffset }) {
@@ -125,12 +129,9 @@ function MatchSeat({ player, score, reactions, onReact, showBacks, position, min
         (reaction.targetId ?? from) === player.id && <Reaction key={from + ":" + reaction.at} from={from}
           to={player.id} reaction={reaction} serverOffset={serverOffset} />)}
       {!mine && player && !player.left && onReact && <ReactionMenu player={player} onChoose={onReact} />}
-      <div className="seat-avatar" aria-hidden="true">{player?.bot ?
-        <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="2.4">
-          <path d="M20 6v6M6 18v8m28-8v8"/><circle cx="20" cy="6" r="2" />
-          <rect x="9" y="12" width="22" height="19" rx="6"/>
-          <path strokeLinecap="round" d="M15 19v2m10-2v2m-8 5h6" />
-        </svg> : initials}</div>
+      <div className="seat-avatar" aria-hidden="true">
+        {player?.bot ? <BotPortrait name={name} /> : initials}
+      </div>
       <div className="seat-info">
         <div className="seat-name"><strong>{label}</strong>{dealer && <span className="dealer-chip" aria-label="Dealer">D</span>}</div>
         <span>{mine ? "You" : player?.bot ? "Bot" : ""}{mine && turn && !player?.online ? " · " : ""}{turn && !player?.online && (player ? "Reconnecting" : "Waiting")}</span>
@@ -305,6 +306,7 @@ export default function MatchTable({ view, board, ready, connected, command, ser
   const selectedCard = confirmPlay && selection?.turn === view.turnVersion && ready ? selection.card : null;
   const yourTurn = active && turn === seat;
   const canAct = ready && !view.pausedBy && !view.sleeping && !seats[turn]?.left && yourTurn;
+  const choosing = (canAct || Boolean(pending)) && phase === "playing" && legal.length > 0;
   const position = (index) => seatPosition(index, seat);
   const trickNumber = seats.reduce((count, player) => count + (player?.wins ?? 0), 0);
   const offset = serverOffset ?? view.serverOffset ?? 0;
@@ -336,9 +338,13 @@ export default function MatchTable({ view, board, ready, connected, command, ser
           <div className="card-felt" ref={felt}>
             <div className="felt-mark" aria-hidden="true">
               <svg viewBox="0 0 144 144" fill="none" stroke="currentColor">
-                <circle cx="72" cy="72" r="67" /><circle cx="72" cy="72" r="61" strokeDasharray="1 4" />
-                {[0, 45, 90, 135].map(angle => <rect key={angle} x="25" y="25" width="94" height="94" rx="12" transform={`rotate(${angle} 72 72)`} />)}
-                <path fill="currentColor" d="M72 36C65 49 43 59 43 76c0 15 18 19 26 6l-7 21h20l-7-21c8 13 26 9 26-6 0-17-22-27-29-40Z" />
+                <circle cx="72" cy="72" r="54" strokeWidth=".6" />
+                <circle cx="72" cy="72" r="48" strokeDasharray=".7 3.07" strokeWidth="2.5" />
+                {[0, 90, 180, 270].map(angle => <g key={angle} transform={`rotate(${angle} 72 72)`}>
+                  <path d="M66 12Q46 13 31 30Q16 43 12 66M64 14Q43 29 31 30Q29 43 14 64" />
+                  <path fill="currentColor" d="m72 2 3 10-3 9-3-9ZM24 24l9 4-5 5Z" />
+                </g>)}
+                <path fill="currentColor" fillRule="evenodd" d="M72 36C65 49 43 59 43 76c0 15 18 19 26 6l-7 21h20l-7-21c8 13 26 9 26-6 0-17-22-27-29-40ZM72 51l-6 16 6 14 6-14Z" />
               </svg>
             </div>
             <div className="felt-trick felt-current-trick" aria-label="Current trick">
@@ -374,15 +380,16 @@ export default function MatchTable({ view, board, ready, connected, command, ser
               {selectedCard && <h2>Tap again to play</h2>}
               <span>{hand.length} cards{yourTurn && phase === "playing" ? ` · ${legal.length} playable` : ""}</span></div>
 
-            <div ref={handRef} className={`match-cards${yourTurn && phase === "playing" && legal.length ? " match-cards-selecting" : ""}`}>
+            <div ref={handRef} className={`match-cards${choosing ? " match-cards-selecting" : ""}`}>
               {hand.map((card, index) => (
                 <PlayingCard key={card} card={card} pending={pending === card} playable={canAct && !pending && legal.includes(card)}
-                  highlighted={legal.includes(card)} table={felt} selected={canAct && selectedCard === card}
+                  highlighted={choosing && legal.includes(card)} table={felt} selected={canAct && selectedCard === card}
                   onSelect={origin => {
                     if (!confirmPlay || selectedCard === card) play(card, origin);
                     else setSelection({ turn: view.turnVersion, card });
                   }}
-                  style={{ "--suit-gap": index && hand[index - 1][0] !== card[0] ? "3px" : "0px",
+                  style={{ "--offset": index - (hand.length - 1) / 2,
+                    "--suit-gap": index && hand[index - 1][0] !== card[0] ? "3px" : "0px",
                     "--entry": `${index * 13}ms` }}
                   onPlay={origin => play(card, origin)} />
               ))}

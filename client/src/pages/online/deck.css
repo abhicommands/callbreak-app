@@ -1,0 +1,174 @@
+/* Shape and ink both identify each suit, including in the counter and the log. */
+[data-suit="S"] { --ink-suit: #121927; }
+[data-suit="H"] { --ink-suit: #cc1837; }
+[data-suit="C"] { --ink-suit: #007258; }
+[data-suit="D"] { --ink-suit: #184eb4; }
+.record-card[data-suit], .counter-suit .counter-card, .fan .playing-card { color: var(--ink-suit); }
+.online-page .playing-card {
+  position: relative; display: block; flex: none; container: face / inline-size;
+  width: var(--hand-size); height: calc(var(--hand-size) * 1.42); min-height: 0; min-width: 0;
+  padding: 0; border: 1px solid #f8f4df; border-radius: calc(var(--hand-size) * .105);
+  background: linear-gradient(125deg,#fff 18%,#fbf8f0 85%); color: var(--ink-suit);
+  box-shadow: 0 2px 0 #cdc4b5, 0 5px 7px #00101462, inset 0 0 0 1px #fff;
+  font-family: Georgia, "Times New Roman", serif; opacity: 1;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.playing-card > * { pointer-events: none; }
+.card-rank {
+  position: absolute; left: 1%; top: 3%; display: grid; grid-template-columns: minmax(0,1fr); justify-items: center;
+  font: 700 32cqw/.96 "Avenir Next",Arial,sans-serif; width: 32%; letter-spacing: -.04em;
+}
+.card-rank b { font-weight: inherit; white-space: nowrap; }
+.card-rank[data-ten] b { letter-spacing: -.095em; padding-right: .075em; scale: .86 1; }
+.card-rank svg { width: 24cqw; margin-top: 2cqw; }
+.card-rank:last-child { inset: auto 1% 3% auto; rotate: 180deg; }
+.playing-card .ace,.playing-card .court { position: absolute; width: 49%; left: 25.5%; top: 50%; translate: 0 -50%; }
+.playing-card .court { width: 47%; left: 26.5%; }
+.pip-field { position: absolute; inset: 6% 22%; }
+.pip-field svg { position: absolute; width: 15cqw; translate: -50% -50%; }
+.trick-card .playing-card { --hand-size: clamp(34px,min(15.3cqw,17cqh),82px); }
+.trick-west { rotate: -8deg; }
+.trick-east { rotate: 7deg; }
+.trick-north { rotate: -4deg; }
+.trick-south { rotate: 3deg; }
+
+/* Center plays always have an unobscured large index, even in a four-card trick. */
+.trick-card .card-rank:first-child, .match-cards .card-rank:first-child {
+  width: 100%; left: 0; top: 50%; translate: 0 -50%; font-size: min(60cqw,40px);
+}
+.trick-card .card-rank:first-child svg, .match-cards .card-rank:first-child svg {
+  width: min(54cqw,36px); margin-top: .09em;
+}
+.trick-card .playing-card > :not(:first-child),
+.match-cards .playing-card > :not(:first-child) { display: none; }
+.trick-card .playing-card::after {
+  content: ""; position: absolute; inset: 3px; border: 1px solid color-mix(in srgb,var(--ink-suit) 12%,transparent);
+  border-radius: inherit;
+}
+
+.match-hand {
+  position: relative; display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; align-content: center; min-width: 0;
+  padding: 0 6px 12px; background: linear-gradient(#ffffff04,#0002),var(--rail); box-shadow: inset 0 1px #c997556e,inset 0 8px 18px #00171646;
+}
+.match-hand-heading {
+  display: flex; width: 100%; max-width: 1200px; align-items: center; justify-content: space-evenly;
+  min-height: 27px; margin-bottom: 14px; color: #ffe0a1;
+}
+.match-hand-heading h2 { margin: 0; font-size: 12px; line-height: 1.1; font-weight: 650; letter-spacing: 0; }
+.match-hand-heading > span { font-size: 11px; font-weight: 550; letter-spacing: .02em; color: #d3e6db; }
+.match-cards {
+  --hand-size: clamp(55px,min(10.1dvh,15.5vw),106px);
+  --lift: -13px;
+  display: flex; justify-content: center; align-items: center;
+  width: min(100%,1440px); position: relative; isolation: isolate;
+}
+.match-cards .playing-card {
+  margin-left: var(--suit-gap);
+  transition: transform 170ms cubic-bezier(.2,.74,.27,1), color 150ms, box-shadow 150ms;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .match-cards .playing-card { animation: deal-in 270ms var(--entry) cubic-bezier(.2,.72,.35,1) backwards; }
+  @keyframes deal-in { from { opacity: 0; translate: -16px -48px; rotate: -8deg; } }
+}
+.match-cards .playing-card-legal {
+  transform: translateY(var(--lift));
+  box-shadow: 0 0 0 1px #ffce76,0 5px 11px #0006;
+}
+.match-cards-selecting .playing-card:not(.playing-card-legal) {
+  color: color-mix(in srgb,var(--ink-suit) 72%,#596566);
+  background: #96a7a5; border-color: #859592; box-shadow: 0 2px 0 #667677;
+}
+.match-cards .playing-card[aria-pressed=true] {
+  z-index: 3; transform: translateY(calc(var(--lift) - 7px));
+  box-shadow: 0 0 0 3px #ffd471,0 5px 13px #0009;
+}
+.match-cards .playing-card[aria-busy=true] { transform: translateY(-15px); }
+.match-cards .playing-card.playing-card-drag {
+  z-index: 12; transition: none; transform: translate(var(--drag-x),var(--drag-y)) scale(1.12);
+}
+
+/* Each hit box is the visible part of one card. Only the paper edge extends
+   behind its neighbour, so lifting a card never steals an adjacent tap. */
+@media (orientation: portrait), (min-height: 600px) {
+  .match-cards .playing-card {
+    flex: 1 1 0; max-width: var(--hand-size);
+    top: calc(var(--offset) * var(--offset) * .16px);
+    border-radius: min(1.5vw,9px); margin-left: var(--suit-gap);
+    --edge: #d3cab7; --sheet: linear-gradient(118deg,#fff 35%, #f6f1e8);
+    background: none; border: 0; box-shadow: none; isolation: isolate;
+  }
+  .match-cards .playing-card::before {
+    content: ""; position: absolute; inset: 0 -6px 0 0; z-index: -1; pointer-events: none;
+    border-radius: inherit; background: var(--sheet); border: 1px solid var(--edge);
+    box-shadow: inset 0 1px #ffffffb0,-2px 0 4px #16222030,0 2px 0 var(--edge),0 5px 8px #00151977;
+  }
+  .match-cards .playing-card:last-child::before,
+  .match-cards .playing-card:is([aria-pressed=true],.playing-card-drag)::before { right: 0; }
+  .match-cards .playing-card-legal::before {
+    border-top: 3px solid #ffcd69;
+    box-shadow: -2px 0 4px #16222030, 0 -3px 9px #ffc44738,0 6px 8px #0006;
+  }
+  .match-cards-selecting .playing-card:not(.playing-card-legal) {
+    --sheet: linear-gradient(#acb9b6,#8f9e9b); --edge: #7e8e8b; background: none;
+  }
+  .match-cards .playing-card:is(:focus-visible,[aria-pressed=true])::before {
+    border: 2px solid #f9c45c; box-shadow: 0 0 0 2px #f9c45c,0 0 17px #fec347a6;
+  }
+  .match-cards .card-rank:first-child { font-size: clamp(19px,83cqw,min(7.25dvh,36px)); }
+  .match-cards .card-rank:first-child svg { width: min(78cqw,6.2dvh,32px); margin-top: .16em; }
+  .match-cards .playing-card::after {
+    content: ""; position: absolute; border-radius: 2px; bottom: 6%; width: 40%; height: 2px;
+    left: 30%; background: currentColor; opacity: .3; pointer-events: none;
+  }
+  .match-cards .playing-card-legal::after { opacity: .88; }
+  .match-cards .playing-card.playing-card-drag { border-radius: 7px; }
+  .match-cards .playing-card.playing-card-drag::before {
+    border: 1px solid #ebd7ad;
+    box-shadow: 0 12px 20px #0019115c;
+  }
+  @media (min-width: 800px) {
+    @container face (min-width: 67px) {
+      .match-cards .card-rank:first-child, .match-cards .card-rank:last-child {
+        display: grid; width: 30%; font-size: 28cqw; translate: none;
+      }
+      .match-cards .card-rank:first-child { top: 4%; left: 1%; }
+      .match-cards .card-rank:first-child svg, .match-cards .card-rank:last-child svg {
+        width: 22cqw; margin-top: 1cqw;
+      }
+      .match-cards .playing-card :is(.court,.ace,.pip-field) { display: block; }
+      .match-cards .court { width: 42%; left: 29%; }
+    }
+    .match-cards .playing-card::after { display: none; }
+    .match-cards { gap: 5px; }
+    .match-cards .playing-card::before { right: 0; }
+  }
+}
+
+@media (orientation: landscape) and (max-height: 599px) {
+  .match-layout.match-live { grid-template-columns: minmax(0,1fr) 43%; grid-template-rows: minmax(0,1fr); }
+  .match-hand {
+    container: hand / size; min-height: 0;
+    padding: 0 4px 5px; box-shadow: inset 1px 0 #c997556e;
+  }
+  .match-hand-heading { margin-bottom: 7px; min-height: 24px; white-space: nowrap; }
+  .match-hand-heading h2,.match-hand-heading > span { font-size: 10px; }
+  .match-cards {
+    --hand-size: clamp(44px,min(18.6cqw,calc((100cqh - 62px) / 4.26)),76px);
+    --lift: -6px; flex-wrap: wrap; width: 100%; gap: 7px 3px;
+  }
+  .match-cards .playing-card {
+    margin-left: 0; height: clamp(44px,calc((100cqh - 59px) / 3),calc(var(--hand-size) * 1.42));
+  }
+  .match-cards .card-rank:first-child { font-size: min(58cqw,36px); }
+  .match-cards .card-rank:first-child svg { width: min(51cqw,32px); }
+  @container hand (max-width: 240px) {
+    .match-cards { column-gap: 0; }
+    .match-cards .playing-card { margin-inline: min(0px,calc((20cqw - 44px) / 2)); }
+  }
+  @container hand (max-height: 215px) {
+    .match-hand-heading { margin: 0 0 4px; min-height: 20px; }
+    .match-cards { --lift: -4px; row-gap: 4px; }
+    .match-cards .card-rank:first-child { font-size: 22px; }
+    .match-cards .card-rank:first-child svg { width: 19px; }
+  }
+}
