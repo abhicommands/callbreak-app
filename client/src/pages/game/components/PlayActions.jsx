@@ -1,10 +1,10 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { nextDealerIdFor } from "../../../../../server/src/services/gameService.js";
-import { editorStorageKey } from "../../../api.js";
+import { editorStorageKey, request } from "../../../api.js";
 import { SettingsFields } from "../../online/TableSettings.jsx";
 import { readTableSettings } from "../../online/readTableSettings.js";
-import { seatKey } from "../../online/useTable.js";
+import { seatKey, tablePath } from "../../online/useTable.js";
 
 function NextGame({ game, ownerId, busy, start, nextPlayerId }) {
   const disclosure = useRef(null);
@@ -86,14 +86,29 @@ function NextGame({ game, ownerId, busy, start, nextPlayerId }) {
   </>;
 }
 
+function LockedTable({ id }) {
+  const [seated, setSeated] = useState(false);
+  useEffect(() => {
+    const token = localStorage.getItem(seatKey(id));
+    if (!token) return;
+    let active = true;
+    request(tablePath(id), { token }).then(view => {
+      if (active) setSeated(Boolean(view.seated));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [id]);
+  return seated ? <Link className="ledger-primary" to={"/play/" + id}>Resume online game</Link>
+    : <p className="ledger-note">Table locked · You can still view the ledger.</p>;
+}
+
 export default function PlayActions({ snapshot, editorKey, hostId, busy, command, openRound, onPlay, onBalances }) {
-  const { game, summary, onlineTable, tableEnded, nextPlayerId } = snapshot;
+  const { game, summary, onlineTable, tableEnded, tablePhase, tableLocked, nextPlayerId } = snapshot;
   const navigate = useNavigate();
   const [notice, setNotice] = useState("");
   const finished = game.closedAt || game.settlementApplied || game.settlementSkipped || tableEnded;
   const online = game.mode === "online";
   const id = game.seriesId;
-  const canStart = editorKey && !summary.pendingTie?.length;
+  const canStart = editorKey && !summary.pendingTie?.length && (!onlineTable || tableEnded || tablePhase === "finished");
 
   async function start(action, payload) {
     setNotice("");
@@ -105,7 +120,9 @@ export default function PlayActions({ snapshot, editorKey, hostId, busy, command
         navigate("/play/" + id);
       } else {
         localStorage.setItem(editorStorageKey(id), editorKey);
-        window.scrollTo(0, 0);
+        if (action === "start-in-person") {
+          requestAnimationFrame(() => document.getElementById("deal-1")?.scrollIntoView({ block: "start" }));
+        } else window.scrollTo(0, 0);
       }
     } catch (err) { setNotice(err.message); }
   }
@@ -114,14 +131,15 @@ export default function PlayActions({ snapshot, editorKey, hostId, busy, command
     {online && !onlineTable && !finished && editorKey && !summary.pendingTie?.length &&
       <p className="ledger-note">This backup contains recorded scores and completed deals. Private hands stay on the original table.
         To play here, <a href="#balances" onClick={onBalances}>end the current game under Balances</a> and choose a new game.</p>}
-    {online && onlineTable && !tableEnded && <div className="play-actions">
-      <Link className="ledger-primary" to={"/play/" + id}>{finished ? "Online table" : "Resume online game"}</Link>
+    {onlineTable && !tableEnded && <div className="play-actions">
+      {tableLocked ? <LockedTable id={id} /> :
+        <Link className="ledger-primary" to={"/play/" + id}>{finished ? "Online table" : "Resume online game"}</Link>}
     </div>}
     {!online && !finished && editorKey && <div className="play-actions">
-      <a className="ledger-primary" onClick={onPlay} href={openRound ? "#deal-" + openRound : "#resolve-game"}>
-        {game.recordedRounds.length ? "Resume in person" : "Play in person"}
-      </a>
-      {canStart && !game.recordedRounds.length && <button disabled={busy} onClick={() =>
+      {game.canChooseMode ?
+        <button className="ledger-primary" disabled={busy} onClick={() => start("start-in-person", {})}>Play in person</button>
+        : <a className="ledger-primary" onClick={onPlay} href={openRound ? "#deal-" + openRound : "#resolve-game"}>Resume in person</a>}
+      {canStart && game.canChooseMode && <button disabled={busy} onClick={() =>
         start("open-online", { settings: { ...game.settlementConfig, ...game.pace, ...game.tableOptions, currency: game.currency ?? "USD", minimumBid: game.minimumBid } })}>
         Play online
       </button>}

@@ -479,6 +479,13 @@ function applyOnlineSettings(game, settings) {
     settlementConfig: { weights, stake }, tableOptions: { showBacks, cardCounter, botDelayMs }, settings: { autoAwardEnabled: false } });
 }
 
+// A new group can pick its mode until it starts play. Subsequent games
+// already chose a mode at creation, even before the first bid is saved.
+function canChooseMode(game) {
+  return game.gameIndex === 1 && !game.manualStarted && game.mode !== "online" &&
+    !game.closedAt && !game.settlementApplied && !Object.keys(game.roundEvents).length;
+}
+
 export function applyCommand(game, action, payload, at, restoring = false) {
   assert(isRecord(payload), 400, "Provide a command payload.");
   upgradeHistory(game, game.gameIndex);
@@ -492,8 +499,15 @@ export function applyCommand(game, action, payload, at, restoring = false) {
     game.balanceUnits[id] = 0;
     return game;
   }
+  if (action === "start-in-person") {
+    assert(canChooseMode(game), 409, "A game is already underway.");
+    game.manualStarted = true;
+    return game;
+  }
   if (action === "open-online") {
-    assert(game.mode !== "online" && !game.closedAt && !game.settlementApplied && !Object.keys(game.roundEvents).length,
+    // Older backups could switch an untouched later game to online.
+    assert(canChooseMode(game) || (restoring && !game.manualStarted && game.mode !== "online" &&
+      !game.closedAt && !game.settlementApplied && !Object.keys(game.roundEvents).length),
       409, "Finish the current game before switching modes.");
     applyOnlineSettings(game, payload.settings);
     return game;
@@ -581,6 +595,7 @@ export function publicGame(game) {
     ...view,
     currency: game.currency ?? DEFAULT_CURRENCY,
     highBid: pending,
+    canChooseMode: canChooseMode(game),
     recordedRounds: Object.keys(roundEvents).map(Number),
     canSubstitute: canSubstitute(game),
   };

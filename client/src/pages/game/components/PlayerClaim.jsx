@@ -13,7 +13,7 @@ export default function PlayerClaim({ game, onEditor }) {
     event.preventDefault();
     if (busy) return;
     const name = new FormData(event.currentTarget).get("name");
-    const token = randomHex(32);
+    const token = localStorage.getItem(seatKey(game.seriesId)) || randomHex(32);
     setBusy(true);
     setError("");
     try {
@@ -34,7 +34,7 @@ export default function PlayerClaim({ game, onEditor }) {
           spellCheck="false" placeholder="Match the ledger exactly" />
       </label>
       <button className="ledger-primary" disabled={busy}>{busy ? "Joining…" : "Join as player"}</button>
-      <small>Joining moves this player’s seat to this device. Share the link only with your group.</small>
+      <small>Use your exact name. Connected players and recent disconnects keep their seats.</small>
       {error && <p role="alert">{error}</p>}
     </form>;
 }

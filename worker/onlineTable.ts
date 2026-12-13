@@ -6,11 +6,16 @@ import { botBid, botCard } from "../server/src/services/tableBots.js";
 import { HttpError, assert } from "../server/src/utils/errors.js";
 import { asObject, backupVerifier, bearer, credential, digest, json, matches, readJson, type Payload } from "./protocol";
 
+import {
+  addViewer, answerHand, beginSharing, blockedReason, dropViewer, protectSeat, rememberHand,
+  requestHand, revokeAccess, samePerson, seatLimit, shareRequests, spectatorView, type Access, type Player, type Viewer,
+} from "./tableAccess";
+
 export const TABLE_ROUTE = /^\/api\/table\/([a-f0-9]{32})(?:\/(setup|join|command|recover|socket|export))?$/;
 export const TABLE_KEY = "onlineTable";
 const SOCKET_TAG = "online-table";
 const SOCKET_PROTOCOL = "callbreak";
-const PENDING_MS = 10 * 60_000;
+const MAX_VIEWERS = 32;
 const PRESENCE_MS = 45_000;
 const HOST_GRACE_MS = 60_000;
 const DELIVERY_GRACE_MS = 250;
@@ -18,13 +23,12 @@ const ROUNDS = 5;
 const NEXT_DEAL_MS = 12_000;
 
 type Identity = { id: string; name: string; bot?: true };
-type Player = Identity & { token: string; left?: boolean };
-type JoinRequest = { id: string; token: string; name: string; until: number };
 type Play = { seat: number; card: string; id?: string; name?: string };
 type LoggedTrick = { plays: Play[]; winner: number };
 type CompletedTrick = { plays: Play[]; winner: number; winnerId: string; number: number; completedAt: number; automatic?: true };
 type Clock = { deadline: number | null; remainingMs: number; limitMs: number };
 type Deal = {
+  seen?: { token: string; name: string; seat: number }[];
   hands: string[][]; bids: (number | null)[]; wins: number[]; turn: number;
   trick: Play[]; lastTrick: CompletedTrick | null; penultimate?: CompletedTrick;
   taken?: CompletedTrick[];
@@ -38,12 +42,16 @@ type Deal = {
   settledBids?: number[];
 };
 type Common = {
+  ownerName?: string; bans?: Viewer[];
   captain?: string; name: string; host: string; recovery: string; revision: number; hasLedger: boolean;
   settings?: ReturnType<typeof tableSettings>;
 };
 type Active = Common & {
   phase: "lobby" | "bidding" | "playing" | "between" | "finished" | "side-result";
-  seats: (Player | null)[]; pending: JoinRequest[]; round: number; dealer: number;
+  seats: (Player | null)[]; pending: Viewer[]; round: number; dealer: number;
+  locked?: boolean;
+  kicked?: string[];
+  watches?: Access["watches"];
   deal: Deal | null; nextPlayer: number;
   seriesId?: string; gameIndex?: number;
   prepared?: boolean;
@@ -169,6 +177,21 @@ export class OnlineTable {
     const members = this.memberTokens();
     const seat = room.phase !== "ended" ? occupied(room).find(player => player.id === playerId) : undefined;
     const previous = seat?.token || members[playerId];
+    if (room.phase !== "ended") {
+      const member = this.ledger.roster().players.find(p => p.id === playerId);
+      const reason = blockedReason(room, token, seat?.name ?? member?.name);
+      assert(!reason, 403, reason);
+      assert(!room.locked || seat?.token === token, 403, "The host has locked this table.");
+      const watching = room.pending.find(p => p.token === token || p.name === member?.name);
+      assert(!watching || (watching.token === token && watching.name === member?.name && !seat),
+        409, "This player is already at the table.");
+      assert(!seat?.detached, 409, "Ask the host to assign you a seat.");
+      if (seat) {
+        protectSeat(seat, token, this.liveTokens(), at);
+        if (midDeal(room)) rememberHand(room, { token, name: seat.name }, room.seats.indexOf(seat));
+      }
+      if (previous && previous !== token) revokeAccess(room, previous);
+    }
     assert(!seat?.bot && !matches(token, room.recovery), 403, "Choose a registered human player.");
     assert(!Object.entries(members).some(([id, existing]) => id !== playerId && token === existing) &&
       (room.phase === "ended" || !occupied(room).some(p => p.token === token && p.id !== playerId)),
@@ -179,6 +202,7 @@ export class OnlineTable {
     }
     if (seat) {
       seat.token = token;
+      if (token !== previous) seat.awaySince = at;
       delete seat.left;
     }
     if (room.hasLedger && this.ledger.roster().players.some(player => player.id === playerId)) {
@@ -197,6 +221,9 @@ export class OnlineTable {
 
   claimPlayer(playerId: string, token: string, at: number) {
     const room = this.requireRoom();
+    if (room.phase !== "ended") {
+      assert(!room.pending.some(p => p.token === token), 409, "Ask the host to assign you a seat.");
+    }
     const owner = this.assignToken(room, playerId, token, at);
     if (room.phase !== "ended" && betweenDeals(room) && !occupied(room).some(player => player.id === playerId)) {
       const free = room.seats.indexOf(null);
@@ -218,12 +245,12 @@ export class OnlineTable {
     assert((!savedHost || hostId === savedHost) && (!members[hostId] || members[hostId] === host),
       409, "Include your original host seat in the four players.");
     const seats = players.map((player) => ({
-      ...identity(player), token: player.bot ? "bot:" + player.id : player.id === hostId ? host : members[player.id] ?? "",
+      ...identity(player), ...(player.id !== hostId && { awaySince: 0 }), token: player.bot ? "bot:" + player.id : player.id === hostId ? host : members[player.id] ?? "",
     }));
     assert(seats.some(p => !p.bot && p.id === hostId), 400, "Choose your own human seat.");
     const previous = this.room;
     const room: Active = { name, seriesId: id, phase: "lobby", prepared: true, seats, host, recovery,
-      revision: (previous?.revision ?? 0) + 1, turnVersion: Date.now(),
+      bans: previous?.bans, revision: (previous?.revision ?? 0) + 1, turnVersion: Date.now(),
       gameIndex, hasLedger: true, nextPlayer, pending: [], round: 0, dealer: 0, nextDealerId: dealerId,
       deal: null, settings: rulesFor(settings) };
     this.ctx.storage.kv.put(TABLE_KEY, room);
@@ -242,6 +269,10 @@ export class OnlineTable {
   }
 
   private joinedPlayer(room: Active, token: string, name: string, at: number): Player {
+    const reason = blockedReason(room, token, name);
+    assert(!reason, 403, reason);
+    assert(room.hasLedger || !room.ownerName || ((name === room.ownerName) === (token === room.host)),
+      409, "Use the original owner session for this name.");
     const matches = this.ledger.roster().players.filter(p => p.name === name);
     const known = this.knownPlayer(token);
     assert(!known || known.name === name, 409, "Use your registered name on this device.");
@@ -268,6 +299,7 @@ export class OnlineTable {
     }
     const lobby: Active = {
       name: room.name, host: room.host, recovery: room.recovery, captain: token, phase: "lobby",
+      bans: room.bans, ownerName: room.ownerName,
       hasLedger: room.hasLedger, seriesId: id, gameIndex: prior.gameIndex, revision: room.revision,
       turnVersion: Date.now(), round: 0, dealer: 0, deal: null, pending: [], seats: [null, null, null, null],
       settings: room.settings ?? rulesFor(undefined),
@@ -282,6 +314,7 @@ export class OnlineTable {
     if (!room || room.phase === "ended") return;
     this.remember(room);
     this.ctx.storage.kv.put(TABLE_KEY, { name: room.name, host: room.host, captain: room.captain, recovery: room.recovery,
+      bans: room.bans, ownerName: room.ownerName,
       revision: room.revision + 1, phase: "ended", hasLedger: room.hasLedger, settings: room.settings } satisfies Room);
   }
 
@@ -324,17 +357,30 @@ export class OnlineTable {
       hasLedger: room.hasLedger, expiresAt: this.ledger.expiresAt() };
     if (room.phase === "ended") return { ...header, savedName: this.knownPlayer(token)?.name, canStartFresh: !this.ledger.pendingTie() };
     const seat = room.seats.findIndex((player) => player?.token === token);
+    const viewer = room.pending.find(entry => entry.token === token);
+    const playing = midDeal(room);
+    const participant = Boolean(viewer || (seat >= 0 && !room.seats[seat]?.left));
+    const requests = host ? room.pending.map(entry => ({
+      id: entry.id, name: entry.name, online: live.has(entry.token),
+      seatLimit: playing ? seatLimit(room, entry) : undefined,
+    })) : [];
     const online = room.seats.map((player) => Boolean(player && (player.bot || live.has(player.token))));
     const deal = room.deal;
-    const canPlay = Boolean(deal && room.phase === "playing" && deal.turn === seat && !turnBlocked(room));
+    const canPlay = Boolean(participant && seat >= 0 && deal && room.phase === "playing" && deal.turn === seat && !turnBlocked(room));
     const now = Date.now();
     const last = deal?.lastTrick;
     const until = revealUntil(deal);
-    const revealed = last && now < (until || last.completedAt + TRICK_SWEEP_MS) ? last : null;
+    const revealed = participant && last && now < (until || last.completedAt + TRICK_SWEEP_MS) ? last : null;
     return {
-      ...header, seat, savedName: seat < 0 && room.hasLedger ? this.knownPlayer(token)?.name : undefined, pausedBy: room.pausedBy, sleeping: Boolean(room.sleeping),
+      ...header, seat, locked: Boolean(room.locked), kicked: room.kicked?.includes(token),
+      ...(viewer && spectatorView(room, viewer, playing)),
+      publicTricks: viewer ? deal?.tricks ?? [] : undefined,
+      handRequests: seat >= 0 && participant ? shareRequests(room, room.seats[seat]!) : [],
+      spectators: requests,
+      bans: host ? (room.bans ?? []).map(({ id, name }) => ({ id, name })) : undefined,
+      savedName: seat < 0 && room.hasLedger ? this.knownPlayer(token)?.name : undefined, pausedBy: room.pausedBy, sleeping: Boolean(room.sleeping),
       canTakeHost: seat >= 0 && !host && !room.seats[seat]?.left && this.claimable(room, now),
-      canStartFresh: Boolean(room.sleeping && (host || !occupied(room).some(p => !p.left && live.has(p.token))) && !this.ledger.pendingTie()),
+      canStartFresh: Boolean(!viewer && room.sleeping && (host || !occupied(room).some(p => !p.left && live.has(p.token))) && !this.ledger.pendingTie()),
       nextOrder: room.nextOrder, nextDealerId: room.nextDealerId,
       reactions: Object.fromEntries(Object.entries(room.reactions ?? {}).filter(([, reaction]) => now - reaction.at < 2500)),
       autoNotice: seat >= 0 ? room.notices?.[room.seats[seat]!.id] : undefined,
@@ -348,16 +394,15 @@ export class OnlineTable {
       side: deal?.side && { ...deal.side, wins: deal.wins },
       gameIndex: room.gameIndex ?? Number(room.hasLedger),
       settings: room.settings, now,
-      pending: room.pending.some((entry) => entry.token === token && entry.until > now),
-      requests: host ? room.pending.filter((entry) => entry.until > now).map(({ id, name }) => ({ id, name })) : [],
+      pending: Boolean(viewer), requests,
       seats: room.seats.map((player, index) => player && {
-        ...identity(player), host: player.token === captain(room), online: online[index], left: Boolean(player.left), reserved: Boolean(player.token && !player.left),
+        ...identity(player), host: player.token === captain(room), online: online[index], left: Boolean(player.left), vacant: Boolean(player.detached), reserved: Boolean(player.token && !player.left),
         bidderId: deal?.bidders?.[index]?.id, bidderName: deal?.bidders?.[index]?.name,
         bid: deal?.side && deal.side.bidder !== index ? null : deal?.bids[index] ?? null,
         wins: deal?.wins[index] ?? 0,
-        cards: room.settings?.showBacks === false && index !== seat ? undefined : deal?.hands[index].length ?? 0,
+        cards: seat < 0 || (room.settings?.showBacks === false && index !== seat) ? undefined : deal?.hands[index].length ?? 0,
       }),
-      turn: deal?.turn, trick: deal?.trick ?? [], lastTrick: revealed, lastWinnerId: last?.winnerId,
+      turn: deal?.turn, trick: participant ? deal?.trick ?? [] : [], lastTrick: revealed, lastWinnerId: last?.winnerId,
       penultimate: revealed?.automatic && deal?.penultimate &&
         now < deal.penultimate.completedAt + TRICK_SWEEP_MS ? deal.penultimate : undefined,
       attempts: deal?.attempts, previousBidTotal: deal?.previousBidTotal,
@@ -370,7 +415,14 @@ export class OnlineTable {
 
   private send(socket: WebSocket, room: Room, live: Set<string>, scores = this.ledger.snapshot()) {
     try {
-      socket.send(JSON.stringify({ ...this.view(room, this.socketToken(socket), live), scores }));
+      const token = this.socketToken(socket);
+      const blocked = room.phase !== "ended" && blockedReason(room, token);
+      if (blocked) {
+        socket.send(JSON.stringify({ blocked, phase: "blocked", revision: room.revision, now: Date.now(),
+          locked: Boolean(room.locked), hasLedger: room.hasLedger }));
+        return;
+      }
+      socket.send(JSON.stringify({ ...this.view(room, token, live), scores }));
     } catch {
       // Closing sockets receive the current view on reconnect.
     }
@@ -402,6 +454,8 @@ export class OnlineTable {
     const room = this.room;
     if (!room || (this.ledger.expiresAt() ?? Infinity) <= Date.now()) {
       socket.close(4004, "Table expired");
+    } else if (room.phase !== "ended" && blockedReason(room, attachment.token)) {
+      this.send(socket, room, this.liveTokens(), null);
     } else if (await this.updatePresence()) {
       this.publish();
     } else if (message === "presence-v2") {
@@ -453,7 +507,7 @@ export class OnlineTable {
     this.ctx.acceptWebSocket(server, [SOCKET_TAG]);
     server.serializeAttachment({ token, since: Date.now() } satisfies Attachment);
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
-    if (room.phase === "ended" || !occupied(room).some((player) => player.token === token)) {
+    if (!roomHasToken(room, token)) {
       this.send(server, room, this.liveTokens());
     } else {
       await this.updatePresence(undefined, token);
@@ -501,6 +555,14 @@ export class OnlineTable {
 
   private trackPresence(room: Active, at: number, live: Set<string>, arriving?: string) {
     const { hostAway, emptySince, sleeping, captain: priorCaptain } = room;
+    let seatChanged = false;
+    for (const player of occupied(room)) {
+      if (player.bot || player.left || !player.token) continue;
+      const before = player.awaySince;
+      if (live.has(player.token)) delete player.awaySince;
+      else player.awaySince ??= at;
+      seatChanged ||= before !== player.awaySince;
+    }
     const present = occupied(room).filter(player => !player.left && live.has(player.token));
     const wasEmpty = emptySince !== undefined;
     if (wasEmpty && at - emptySince >= HOST_GRACE_MS) room.sleeping = true;
@@ -510,7 +572,7 @@ export class OnlineTable {
     if (present.some(player => player.token === captain(room))) delete room.hostAway;
     else room.hostAway ??= at;
     const clockChanged = this.alignClock(room, at);
-    return clockChanged || hostAway !== room.hostAway || emptySince !== room.emptySince ||
+    return seatChanged || clockChanged || hostAway !== room.hostAway || emptySince !== room.emptySince ||
       sleeping !== room.sleeping || priorCaptain !== room.captain;
   }
 
@@ -603,6 +665,7 @@ export class OnlineTable {
     room.phase = "bidding";
     room.deal = { hands: dealHands(), bids: [null, null, null, null], wins: [0, 0, 0, 0],
       turn: first, trick: [], tricks: [], lastTrick: null, attempts: 1, previousBidTotal: null };
+    beginSharing(room);
   }
 
   private bid(room: Active, deal: Deal, seat: number, value: unknown, seriesId: string, at: number) {
@@ -712,6 +775,7 @@ export class OnlineTable {
   }
 
   private toggleBots(room: Active, live: Set<string>) {
+    assert(!room.locked, 409, "Unlock the table to change bot seats.");
     assert(room.phase === "lobby", 409, "Change practice seats in the lobby.");
     delete room.nextOrder;
     if (occupied(room).some(p => p.bot)) {
@@ -719,14 +783,22 @@ export class OnlineTable {
         if (!player?.bot) return player;
         const prior = room.replacedByBots?.[player.id];
         if (room.nextDealerId === player.id) room.nextDealerId = prior?.id;
-        return prior && !occupied(room).some(p => p.id === prior.id) ? prior : null;
+        if (!prior || blockedReason(room, prior.token, prior.name) ||
+          occupied(room).some(p => p.id === prior.id || samePerson(p, prior))) return null;
+        const watching = room.pending.find(viewer => samePerson(viewer, prior));
+        if (watching) {
+          // A matching name on a different device does not grant a seat.
+          if (watching.token !== prior.token || watching.name !== prior.name) return null;
+          dropViewer(room, watching);
+        }
+        return prior;
       });
       delete room.replacedByBots;
       return;
     }
     const roster = this.ledger.roster().players;
     const available = roster.filter(p => p.bot);
-    const usedNames = new Set([...roster, ...occupied(room)].map(p => p.name));
+    const usedNames = new Set([...roster, ...occupied(room), ...room.pending].map(p => p.name));
     const names = ["Bot Cedar", "Bot Maple", "Bot Alder"];
     let next = 0;
     room.seats = room.seats.map(player => {
@@ -749,11 +821,87 @@ export class OnlineTable {
     assert(occupied(room).some(p => p.bot), 409, "All four seats are already in use.");
   }
 
+  private vacate(room: Active, seat: number, disposition: "spectate" | "kick" | "ban" | "remove") {
+    const previous = room.seats[seat];
+    if (!previous || previous.detached) throw new HttpError(409, "That seat is already open.");
+    const person = previous.token && !previous.bot;
+    if (disposition === "spectate") {
+      assert(person && !previous.left, 409, "Choose a seated player.");
+      addViewer(room, previous);
+    }
+    if (person) {
+      revokeAccess(room, previous.token);
+      if (midDeal(room)) rememberHand(room, previous, seat);
+    }
+    if (disposition === "ban") {
+      assert(person, 409, "Choose a human player to ban.");
+      (room.bans ??= []).push({ id: crypto.randomUUID(), name: previous.name, token: previous.token });
+    } else if (disposition === "kick" && person) {
+      (room.kicked ??= []).push(previous.token);
+    }
+    if (midDeal(room)) {
+      const deal = room.deal!;
+      // Once a bid has been made the original bidder keeps the points.
+      deal.bidders ??= [null, null, null, null];
+      if (deal.bids[seat] !== null) deal.bidders[seat] ??= identity(previous);
+      room.seats[seat] = { ...identity(previous), token: "", left: true, detached: true };
+      room.turnVersion = turnVersion(room) + 1;
+    } else {
+      room.seats[seat] = null;
+    }
+    delete room.nextOrder;
+  }
+
+  private assignViewer(room: Active, viewer: Viewer, target: number, at: number, live: Set<string>) {
+    assert(!room.locked, 403, "Unlock the table to assign a seat.");
+    assert(live.has(viewer.token), 409, "Wait for the spectator to reconnect.");
+    const previous = room.seats[target];
+    const during = midDeal(room);
+    if (during) rememberHand(room, viewer, target);
+    dropViewer(room, viewer);
+    if (previous && !previous.detached) {
+      const stays = !previous.left && !previous.bot && previous.token && live.has(previous.token);
+      this.vacate(room, target, stays ? "spectate" : "remove");
+    }
+    room.seats[target] = null;
+    delete room.nextOrder;
+    const incoming = this.joinedPlayer(room, viewer.token, viewer.name, at);
+    if (during && room.deal) {
+      const deal = room.deal;
+      const anotherSeat = (play: Play) => play.seat !== target && play.id === incoming.id;
+      assert(!deal.bidders?.some((p, index) => index !== target && p?.id === incoming.id) &&
+        !deal.trick.some(anotherSeat) && !deal.tricks?.some(t => t.plays.some(anotherSeat)),
+        409, "This player has already held another hand in this deal.");
+    }
+    room.seats[target] = incoming;
+    if (room.nextDealerId === previous?.id && previous) room.nextDealerId = incoming.id;
+    if (during && room.deal?.turn === target) this.resetClock(room, at);
+  }
+
   private command(room: Active, token: string, id: string, data: Payload, at: number, live: Set<string>, arrival: number) {
     const host = matches(token, captain(room));
     const seat = room.seats.findIndex((player) => player?.token === token);
-    assert(seat >= 0, 403, "You do not have a seat at this table.");
     const { action, value, requestId, target, replace } = data;
+    const viewer = room.pending.find(entry => entry.token === token);
+    if (viewer && action === "leave") {
+      dropViewer(room, viewer);
+      return { room, refresh: false };
+    }
+    if (viewer && action === "request-hand") {
+      assert(midDeal(room), 409, "Request a hand during a deal.");
+      requestHand(room, viewer, target);
+      return { room, refresh: false };
+    }
+    assert(seat >= 0, 403, "You do not have a seat at this table.");
+    if (action === "answer-hand") {
+      answerHand(room, room.seats[seat]!, requestId, value);
+      return { room, refresh: false };
+    }
+    if (action === "spectate" && target === undefined) {
+      assert(!host, 409, "Make another player host before spectating.");
+      this.vacate(room, seat, "spectate");
+      return { room };
+    }
     if (action === "react") {
       const player = room.seats[seat]!;
       assert(!player.left && midDeal(room) && typeof value === "string" && REACTIONS.includes(value),
@@ -788,6 +936,8 @@ export class OnlineTable {
       return { room };
     }
     if (action === "leave") {
+      revokeAccess(room, token);
+      if (midDeal(room)) rememberHand(room, room.seats[seat]!, seat);
       // Before the first ledger exists the lobby is the only record of
       // the owner's identity. Keep it available for exact-name returns.
       if (midDeal(room) || (!room.hasLedger && token === room.host)) room.seats[seat]!.left = true;
@@ -804,6 +954,43 @@ export class OnlineTable {
       return { room };
     }
     assert(host && !room.seats[seat]!.left, 403, "Only the active host can manage this table.");
+    if (action === "lock") {
+      assert(typeof value === "boolean", 400, "Choose a lock setting.");
+      assert(!value || seatsReserved(room), 409, "Reserve all four seats before locking.");
+      room.locked = Boolean(value);
+      if (room.locked) {
+        for (const watcher of room.pending) revokeAccess(room, watcher.token);
+        room.pending = [];
+      }
+      return { room, ledgerChanged: room.hasLedger };
+    }
+    if (action === "transfer-host") {
+      const next = typeof target === "number" && Number.isInteger(target) && target !== seat ? room.seats[target] : null;
+      assert(next && !next.bot && !next.left && live.has(next.token), 409, "Choose another connected player to host.");
+      room.captain = next!.token;
+      delete room.hostAway;
+      return { room };
+    }
+    if (action === "unban") {
+      assert(room.bans?.some(person => person.id === target), 409, "This ban is no longer active.");
+      room.bans = room.bans!.filter(person => person.id !== target);
+      return { room };
+    }
+    if (action === "kick" || action === "ban" || action === "spectate") {
+      if (typeof target === "string" && action !== "spectate") {
+        const watcher = room.pending.find(person => person.id === target);
+        if (!watcher) throw new HttpError(409, "This spectator already left.");
+        dropViewer(room, watcher);
+        if (action === "ban") (room.bans ??= []).push(watcher);
+        else (room.kicked ??= []).push(watcher.token);
+      } else {
+        if (typeof target !== "number" || !Number.isInteger(target) || target === seat || target < 0 || target > 3) {
+          throw new HttpError(400, "Choose another seat.");
+        }
+        this.vacate(room, target, action);
+      }
+      return { room };
+    }
     if (action === "pause") {
       assert(midDeal(room) && !room.pausedBy && !room.sleeping, 409, "There is no running turn to pause.");
       room.pausedBy = room.seats[seat]!.name;
@@ -842,7 +1029,8 @@ export class OnlineTable {
       const abandoned = midDeal(room) && Boolean(room.deal?.ledgerBids || room.deal?.side);
       if (abandoned) this.ledger.write(id, room.deal?.side ? "close-online-side" : "abandon-online-round",
         room.deal?.side ? { round: room.round, canceled: true } : { round: room.round }, at);
-      return { room: { name, host, captain: room.captain, recovery, revision, hasLedger, settings, phase: "ended" } satisfies Room, ledgerChanged: hasLedger };
+      return { room: { name, host, captain: room.captain, recovery, revision, hasLedger, settings,
+        bans: room.bans, ownerName: room.ownerName, phase: "ended" } satisfies Room, ledgerChanged: hasLedger };
     }
     if (action === "settle") {
       assert(room.phase === "finished", 409, "Finish all five deals first.");
@@ -903,6 +1091,14 @@ export class OnlineTable {
             botDelayMs: settings.botDelayMs, showBacks: settings.showBacks, cardCounter: settings.cardCounter },
           weights: settings.weights, stake: settings.stake, currency: settings.currency, minimumBid: settings.minimumBid,
           startDealerIndex: room.dealer, autoAwardEnabled: false, mode: "online" }, at);
+        if (room.ownerName && !players.some(p => p.token === room.host)) {
+          // The original owner may have handed off hosting and gone to watch
+          // before the first shuffle. Keep their ledger identity on the bench.
+          const ownerId = String(room.nextPlayer++);
+          this.ledger.write(id, "register-member", { id: ownerId, name: room.ownerName }, at);
+          this.ctx.storage.kv.put("ownerId", ownerId);
+          this.ctx.storage.kv.put("memberTokens", { [ownerId]: room.host });
+        }
         room.hasLedger = true;
       } else {
         this.ledger.write(id, "next-online-game", {
@@ -910,59 +1106,30 @@ export class OnlineTable {
           startDealerIndex: room.dealer,
         }, at);
       }
+      delete room.watches;
       this.startDeal(room);
       this.resetClock(room, at);
       return { room, ledgerChanged: true };
     }
     if (action === "reject") {
-      const index = room.pending.findIndex((entry) => entry.id === requestId);
-      assert(index >= 0, 409, "That join request already left.");
-      room.pending.splice(index, 1);
+      const entry = room.pending.find(person => person.id === requestId);
+      if (!entry) throw new HttpError(409, "That spectator already left.");
+      dropViewer(room, entry);
       return { room, refresh: false };
     }
     if (action === "approve" || action === "remove") {
       if (typeof target !== "number" || !Number.isInteger(target) || target < 0 || target > 3 || target === seat) {
         throw new HttpError(400, "Select a guest seat.");
       }
-      const previous = room.seats[target];
       if (action === "remove") {
-        assert(betweenDeals(room) && previous, 409, "A guest seat can be removed between deals.");
-        room.seats[target] = null;
-        delete room.nextOrder;
+        assert(betweenDeals(room), 409, "A guest seat can be removed between deals.");
+        this.vacate(room, target, "remove");
         return { room };
       }
-      const index = room.pending.findIndex((entry) => entry.id === requestId && entry.until > at);
-      assert(index >= 0, 409, "That join request expired.");
-      const incoming = room.pending[index];
-      if (previous && replace !== true) {
-        // A temporary captain can restore guests, but cannot reassign ledger ownership.
-        assert(previous.token !== room.host, 409, "The ledger owner can return using their exact registered name.");
-        const saved = this.knownPlayer(incoming.token);
-        assert(!previous.bot && (!saved || saved.id === previous.id), 409, "Restore only the original human player.");
-      }
-      if (midDeal(room)) {
-        assert(previous && (previous.left || !live.has(previous.token)), 409, "Choose a vacant or disconnected seat.");
-        if (replace === true) {
-          const deal = room.deal!;
-          deal.bidders ??= [null, null, null, null];
-          if (deal.bids[target] !== null) deal.bidders[target] ??= identity(previous!);
-        }
-      } else {
-        assert(betweenDeals(room), 409, "There are no seats to change now.");
-      }
-      delete room.nextOrder;
-      room.seats[target] = previous && replace !== true
-        ? { ...previous, token: incoming.token, left: false }
-        : this.joinedPlayer(room, incoming.token, incoming.name, at);
-      assert(!room.seats.some((p, index) => index !== target && p?.id === room.seats[target]!.id) &&
-        !room.deal?.bidders?.some((p, index) => midDeal(room) && index !== target && p?.id === room.seats[target]!.id),
-        409, "That player already has a seat in this deal.");
-      if (midDeal(room) && room.deal) {
-        const anotherSeat = (play: Play) => play.seat !== target && play.id === room.seats[target]!.id;
-        assert(!room.deal.trick.some(anotherSeat) && !room.deal.tricks?.some(t => t.plays.some(anotherSeat)),
-          409, "This player has already played a different hand in the current deal.");
-      }
-      room.pending = room.pending.filter(request => request.id !== requestId);
+      const incoming = room.pending.find(entry => entry.id === requestId);
+      if (!incoming) throw new HttpError(409, "That spectator already left.");
+      assert(!room.seats[target] || replace === true, 409, "Confirm the seat change. Players rejoin using their own name.");
+      this.assignViewer(room, incoming, target, at, live);
       return { room };
     }
     throw new HttpError(400, "Unknown table action.");
@@ -980,7 +1147,10 @@ export class OnlineTable {
         assert(owner && room.hasLedger, 403, "Only the ledger owner can export this ledger.");
         return this.ledger.backup();
       }
+      const blocked = room.phase !== "ended" && blockedReason(room, token);
+      if (!route && blocked) return json({ phase: "blocked", blocked, hasLedger: room.hasLedger });
       if (!route) return json({ name: room.name, phase: room.phase, host, owner, hasLedger: room.hasLedger,
+        seated: room.phase !== "ended" && occupied(room).some(p => p.token === token && !p.left),
         ...(owner && { hostId: Object.entries(this.memberTokens()).find(([, code]) => code === room.host)?.[0] }),
         ...(room.phase === "ended" && host ? { revision: room.revision, scores: this.ledger.snapshot() } : {}) });
     }
@@ -991,7 +1161,7 @@ export class OnlineTable {
     const { data } = await readJson(request, 4096);
     const fields = asObject(data, route === "setup" ? ["name", "player", "recovery", "settings"] :
       route === "join" ? ["name"] : route === "recover" ? ["newToken"] :
-        ["revision", "turnVersion", "action", "value", "requestId", "target", "replace"]);
+        ["revision", "turnVersion", "gameIndex", "action", "value", "requestId", "target", "replace"]);
     const replacement = route === "setup" ? await backupVerifier(fields.recovery) :
       route === "recover" ? await digest(credential(fields.newToken)) : "";
     if (replacement) assert(token !== replacement, 400, "Use separate table and recovery codes.");
@@ -1015,19 +1185,32 @@ export class OnlineTable {
           return { status: 200 };
         }
         assert(!existing && !this.ledger.exists(), 409, "This table already exists.");
-        updated = { name: nameFor(fields.name), host: token, recovery: replacement, hasLedger: false,
-          revision: 0, phase: "lobby", seats: [{ id: "1", name: nameFor(fields.player), token }, null, null, null],
+        const ownerName = nameFor(fields.player);
+        updated = { name: nameFor(fields.name), ownerName, host: token, recovery: replacement, hasLedger: false,
+          revision: 0, phase: "lobby", seats: [{ id: "1", name: ownerName, token }, null, null, null],
           pending: [], nextPlayer: 2, round: 0, dealer: 0, deal: null, seriesId: id, gameIndex: 0,
           settings: rulesFor(fields.settings) };
       } else {
         const room = this.requireRoom();
+        if (room.phase !== "ended") {
+          const reason = blockedReason(room, token, route === "join" ? String(fields.name) : undefined);
+          assert(!reason, 403, reason);
+        }
         if (route === "recover") {
           assert(matches(token, room.recovery), 403, "The host recovery code is incorrect.");
           assert(!roomHasToken(room, replacement) || matches(replacement, room.host), 409, "Use a new seat code.");
           if (matches(replacement, room.host)) return { status: 200 };
           this.replaceMemberToken(room.host, replacement);
           const previous = room.phase !== "ended" && occupied(room).find((player) => player.token === room.host);
-          if (previous) previous.token = replacement;
+          if (room.phase !== "ended") {
+            assert(!blockedReason(room, replacement), 403, "This session is blocked.");
+            revokeAccess(room, room.host);
+          }
+          if (previous) {
+            if (midDeal(room)) rememberHand(room, { name: previous.name, token: replacement }, room.seats.indexOf(previous));
+            previous.token = replacement;
+            previous.awaySince = at;
+          }
           if (room.captain === room.host) room.captain = replacement;
           room.host = replacement;
           updated = room;
@@ -1036,7 +1219,7 @@ export class OnlineTable {
           if (room.phase === "lobby" && room.lastCommand?.key === key && room.lastCommand.token === token) return { status: 200 };
           assert(fields.revision === room.revision, 409, "The table changed. Review it first.");
           const live = this.liveTokens();
-          assert(room.phase === "ended" || room.sleeping &&
+          assert(room.phase === "ended" || room.sleeping && !room.pending.some(p => p.token === token) &&
             (captain(room) === token || !occupied(room).some(p => !p.left && live.has(p.token))), 409, "This table is still in use.");
           updated = this.freshLobby(room, id, token, nameFor(fields.value), at);
           updated.lastCommand = { token, key: key! };
@@ -1053,46 +1236,64 @@ export class OnlineTable {
           } else if (route === "join") {
             const name = nameFor(fields.name);
             assert(name === fields.name, 400, "Enter your exact name without extra spaces.");
-            room.pending = room.pending.filter((entry) => entry.until > at);
             const existing = occupied(room).find(player => player.token === token);
             if (existing) {
               assert(existing.name === name, 409, "This device already has another seat.");
               if (!existing.left) return { status: 200 };
             }
             assert(!matches(token, room.recovery), 403, "Keep the host recovery code private.");
-            const matching = occupied(room).filter(player => player.name === name);
+            const spectator = room.pending.find(p => p.token === token || p.name === name);
+            if (spectator) {
+              if (spectator.token === token && spectator.name === name) return { status: 200 };
+              assert(spectator.token !== token && !this.liveTokens().has(spectator.token),
+                409, "This spectator is already at the table.");
+              dropViewer(room, spectator);
+            }
+            const matching = occupied(room).find(player => player.name === name && !player.detached);
             const free = room.seats.indexOf(null);
-            if (matching.length) {
-              assert(matching.length === 1 && !matching[0].bot &&
-                !this.ledger.roster().players.some(p => p.name === name && p.id !== matching[0].id),
-              409, "Choose a unique human player name.");
+            const saved = this.ledger.roster().players.find(p => p.name === name);
+            const known = this.knownPlayer(token);
+            assert(!saved?.bot && !matching?.bot && (!known || known.name === name), 409, "Use your own registered human name.");
+            if (matching) {
+              assert(!saved || saved.id === matching.id, 409, "Choose a unique human player name.");
               this.limitClaims(at);
-              this.assignToken(room, matching[0].id, token, at);
-            } else if (free !== -1 && (room.phase === "lobby" || (room.hasLedger && betweenDeals(room) &&
-              this.ledger.roster().players.some(player => player.name === name && !player.bot)))) {
+              this.assignToken(room, matching.id, token, at);
+            } else if (free !== -1 && (room.phase === "lobby" || (room.hasLedger && betweenDeals(room) && saved))) {
               room.seats[free] = this.joinedPlayer(room, token, name, at);
-              room.pending = room.pending.filter(entry => entry.token !== token);
-            } else if (room.pending.some(entry => entry.token === token)) {
-              return { status: 200 };
             } else {
-              assert(room.pending.length < 8, 409, "The host has too many pending requests.");
-              room.pending.push({ id: crypto.randomUUID(), name, token, until: at + PENDING_MS });
+              // A spectator has no seat and does not assume a ledger identity.
+              if (room.pending.length >= MAX_VIEWERS) {
+                const live = this.liveTokens();
+                const absent = room.pending.find(entry => !live.has(entry.token));
+                if (absent) dropViewer(room, absent);
+              }
+              assert(room.pending.length < MAX_VIEWERS, 409, "The spectator list is full.");
+              assert(room.hasLedger || !room.ownerName || ((name === room.ownerName) === (token === room.host)),
+                409, "Use the original owner session for this name.");
+              addViewer(room, { name, token });
               refresh = false;
             }
+            room.kicked = room.kicked?.filter(removed => removed !== token);
             updated = room;
           } else {
             const move = fields.action === "bid" || fields.action === "play";
             if ((room.lastCommand?.token === token && room.lastCommand.key === key) ||
               (move && room.recentMoves?.some((entry) => entry.token === token && entry.key === key))) return { status: 200 };
-            // A directed emote names its recipient by stable ID. Intervening
-            // plays cannot retarget it, and the recipient is rechecked below.
+            // Emotes and sharing use stable player or request IDs, rechecked
+            // below. A card play does not invalidate consent for this game.
             const directed = fields.action === "react" && typeof fields.target === "string";
-            assert(directed || (move && fields.turnVersion !== undefined
+            const sharing = (fields.action === "request-hand" || fields.action === "answer-hand") &&
+              fields.gameIndex !== undefined && fields.gameIndex === room.gameIndex;
+            assert(directed || sharing || (move && fields.turnVersion !== undefined
               ? fields.turnVersion === turnVersion(room) : fields.revision === room.revision),
             409, move ? "That turn has already moved on." : "The table updated. Review it and try again.");
             const change = this.command(room, token, id, fields, at, this.liveTokens(), arrival);
             updated = change.room;
             ledgerChanged = Boolean(change.ledgerChanged);
+            if (updated.phase !== "ended" && updated.locked && !seatsReserved(updated)) {
+              delete updated.locked;
+              ledgerChanged = updated.hasLedger;
+            }
             refresh = change.refresh !== false;
             if (updated.phase !== "ended") {
               updated.lastCommand = { token, key: key! };

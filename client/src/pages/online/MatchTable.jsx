@@ -1,12 +1,14 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FINAL_CARD_INTERVAL_MS, FINAL_TRICK_MS, seatPosition, TRICK_SWEEP_MS } from "../../../../server/src/services/callbreakCards.js";
 import CardFace from "./CardFace.jsx";
+import { PlayedCards, SpectatorBar } from "./Spectating.jsx";
 import BotPortrait from "./BotPortrait.jsx";
 import { Reaction, ReactionMenu } from "./Reactions.jsx";
 import { useTableAudio } from "./tableAudio.js";
 import { ScoreTable } from "./Leaderboard.jsx";
 import TieSettlement from "../game/components/TieSettlement.jsx";
 
+const EMPTY_HAND = [];
 const RANKS = { A: "Ace", K: "King", Q: "Queen", J: "Jack" };
 const SUITS = { S: ["♠", "Spades"], H: ["♥", "Hearts"], D: ["♦", "Diamonds"], C: ["♣", "Clubs"] };
 
@@ -99,7 +101,7 @@ function PlayingCard({ card, pending, playable, highlighted, selected, onSelect,
       style={style} onPointerDown={grab} onPointerMove={move} onPointerUp={event => finish(event, true)}
       onLostPointerCapture={event => finish(event, false)} onPointerCancel={event => finish(event, false)}
       onClick={(event) => { if (!suppressClick.current || event.detail === 0) onSelect(event.currentTarget.getBoundingClientRect()); }}>{content}</button>
-    : <span className={className} data-card={card} data-suit={card[0]} role="img" aria-label={label}>{content}</span>;
+    : <span className={className} style={style} data-card={card} data-suit={card[0]} role="img" aria-label={label}>{content}</span>;
 }
 
 function TurnClock({ clock, serverOffset }) {
@@ -119,9 +121,9 @@ function TurnClock({ clock, serverOffset }) {
 }
 
 function MatchSeat({ player, score, reactions, onReact, showBacks, position, mine, dealer, turn, clock, serverOffset, active, lastWon }) {
-  const name = player?.name || "Open seat";
+  const name = player?.vacant ? "Open seat" : player?.name || "Open seat";
   const label = player?.bot ? name.replace(/^Bot /, "") : name;
-  const initials = player?.name.trim().split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]).join("") ?? "–";
+  const initials = player?.vacant ? "–" : player?.name.trim().split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]).join("") ?? "–";
   return (
     <div className={`match-seat match-seat-${position}${turn ? " match-seat-turn" : ""}${turn && !player?.online ? " match-seat-offline" : ""}`}
       data-player-id={player?.id} data-seat={position} data-online={Boolean(player?.online)} aria-current={turn ? "true" : undefined} title={name}>
@@ -130,11 +132,11 @@ function MatchSeat({ player, score, reactions, onReact, showBacks, position, min
           to={player.id} reaction={reaction} serverOffset={serverOffset} />)}
       {player && !player.left && onReact && <ReactionMenu player={player} mine={mine} onChoose={onReact} />}
       <div className="seat-avatar" aria-hidden="true">
-        {player?.bot ? <BotPortrait name={name} /> : initials}
+        {player?.bot && !player.vacant ? <BotPortrait name={name} /> : initials}
       </div>
       <div className="seat-info">
         <div className="seat-name"><strong>{label}</strong>{dealer && <span className="dealer-chip" aria-label="Dealer">D</span>}</div>
-        <span>{mine ? "You" : player?.bot ? "Bot" : ""}{mine && turn && !player?.online ? " · " : ""}{turn && !player?.online && (player ? "Reconnecting" : "Waiting")}</span>
+        <span>{mine ? "You" : player?.bot && !player.vacant ? "Bot" : ""}{mine && turn && !player?.online ? " · " : ""}{turn && !player?.online && (player && !player.left ? "Reconnecting" : "Waiting")}</span>
         {active && player && <span className="seat-tally" aria-label={`${player.wins} won, ${player.bid ?? "no"} bid`}>
           {player.wins}<span> / {player.bid ?? "–"}</span></span>}
       </div>
@@ -142,7 +144,7 @@ function MatchSeat({ player, score, reactions, onReact, showBacks, position, min
         aria-label={score.name + " · " + score.points.toFixed(1) + " points"}>{score.points.toFixed(1)}<small> pts</small>
         {score.id !== player?.id && <small className="credit-name">for {score.name}</small>}
       </span>}
-      {showBacks && !mine && player?.cards > 0 && <span className="seat-card-backs" aria-label={player.cards + " cards remaining"}>
+      {showBacks && !mine && player?.cards > 0 && !player.left && <span className="seat-card-backs" aria-label={player.cards + " cards remaining"}>
         <i /><i /><i /><b>{player.cards}</b>
       </span>}
       {player?.wins > 0 && (
@@ -264,7 +266,7 @@ function useHandMotion(cards) {
   return container;
 }
 
-export default function MatchTable({ view, board, ready, connected, command, serverOffset, revealing, confirmPlay, effects, music }) {
+export default function MatchTable({ view, board, openMenu, ready, connected, command, serverOffset, revealing, confirmPlay, effects, music }) {
   useTableAudio(view, effects, music);
   const [pending, setPending] = useState(null);
   const launch = useRef(null);
@@ -277,8 +279,10 @@ export default function MatchTable({ view, board, ready, connected, command, ser
   }
   const snapshot = view.scores;
   const felt = useRef(null);
-  const { seat, turn, phase, hand, legal, round, trick, lastTrick, seats, previousBidTotal,
+  const { seat, turn, phase, spectating, legal, round, trick, lastTrick, seats, previousBidTotal,
     penultimate, lastWinnerId, side } = view;
+  const shared = spectating && view.watch?.status === "approved" && connected ? view.sharedHand : null;
+  const hand = spectating ? shared ?? EMPTY_HAND : view.hand;
   const handRef = useHandMotion(hand);
   useLayoutEffect(() => {
     const move = launch.current;
@@ -304,15 +308,17 @@ export default function MatchTable({ view, board, ready, connected, command, ser
   const seatsReady = seats.every((player) => player && player.reserved !== false);
   const [selection, setSelection] = useState(null);
   const selectedCard = confirmPlay && selection?.turn === view.turnVersion && ready ? selection.card : null;
-  const yourTurn = active && turn === seat;
+  const yourTurn = !spectating && active && turn === seat;
   const canAct = ready && !view.pausedBy && !view.sleeping && !seats[turn]?.left && yourTurn;
   const choosing = (canAct || Boolean(pending)) && phase === "playing" && legal.length > 0;
-  const position = (index) => seatPosition(index, seat);
+  const watchedSeat = shared ? seats.findIndex(player => player?.id === view.watch.playerId) : -1;
+  const position = (index) => seatPosition(index, spectating ? Math.max(0, watchedSeat) : seat);
   const trickNumber = seats.reduce((count, player) => count + (player?.wins ?? 0), 0);
   const offset = serverOffset ?? view.serverOffset ?? 0;
   const sweeps = trick.length ? [] : [penultimate, lastTrick].filter(Boolean);
   const prompt = !connected ? "Reconnecting…" : pending ? "Saving move…" : active
     ? view.sleeping ? "Waiting to resume" : view.pausedBy ? `Paused by ${view.pausedBy}`
+      : seats[turn]?.vacant ? "Waiting for a player"
       : seats[turn]?.left ? `Waiting for ${seats[turn].name}’s seat`
       : yourTurn ? (phase === "bidding" ? "Your turn to bid" : "Your turn to play")
         : `${seats[turn]?.name} to ${phase === "bidding" ? "bid" : "play"}`
@@ -361,8 +367,8 @@ export default function MatchTable({ view, board, ready, connected, command, ser
             ))}
             {seats.map((player, index) => (
               <MatchSeat key={index} player={player} score={board?.rows.find(row => row.seat === index)} showBacks={view.settings?.showBacks !== false}
-                reactions={view.reactions} onReact={active && !seats[seat]?.left ?
-                  value => command("react", { value, target: player.id }) : null} position={position(index)} mine={index === seat}
+                reactions={view.reactions} onReact={!spectating && active && !seats[seat]?.left ?
+                  value => command("react", { value, target: player.id }) : null} position={position(index)} mine={!spectating && index === seat}
                 dealer={index === view.dealer} turn={active && index === turn} clock={view.clock}
                 serverOffset={offset} active={active || revealing} lastWon={Boolean(!revealing && player && lastWinnerId === player.id)} />
             ))}
@@ -374,11 +380,16 @@ export default function MatchTable({ view, board, ready, connected, command, ser
           {view.autoNotice && <p className="match-notice" role="status">Your last automatic {view.autoNotice.action === "bid"
             ? `bid was ${view.autoNotice.value}` : `card was ${view.autoNotice.value.slice(1)}${SUITS[view.autoNotice.value[0]][0]}`}.</p>}
         </section>
-        {active && (
-          <section className="match-hand" aria-label="Your hand">
+        {active && spectating && !shared && <SpectatorBar view={view} openMenu={openMenu} />}
+        {active && (!spectating || shared) && (
+          <section className="match-hand" aria-label={spectating ? "Shared hand" : "Your hand"}>
             <div className="match-hand-heading">
               {selectedCard && <h2>Tap again to play</h2>}
-              <span>{hand.length} cards{yourTurn && phase === "playing" ? ` · ${legal.length} playable` : ""}</span></div>
+              {spectating ? <>
+                <span>Spectating · {view.watch.name}’s hand</span>
+                <PlayedCards view={view} />
+              </> : <span>{hand.length} cards{yourTurn && phase === "playing" ? ` · ${legal.length} playable` : ""}</span>}
+            </div>
 
             <div ref={handRef} className={`match-cards${choosing ? " match-cards-selecting" : ""}`}>
               {hand.map((card, index) => (
@@ -391,7 +402,7 @@ export default function MatchTable({ view, board, ready, connected, command, ser
                   style={{ "--offset": index - (hand.length - 1) / 2,
                     "--suit-gap": index && hand[index - 1][0] !== card[0] ? "3px" : "0px",
                     "--entry": `${index * 13}ms` }}
-                  onPlay={origin => play(card, origin)} />
+                  onPlay={spectating ? undefined : origin => play(card, origin)} />
               ))}
             </div>
           </section>

@@ -8,6 +8,19 @@ const seats = (a, b, c, d) => ({ 1: a, 2: b, 3: c, 4: d });
 const create = (fields = {}) => createGame("series", { ...config, ...fields }, 1);
 const run = (game, action, body) => applyCommand(game, action, body, 2);
 
+test("on the same link only an unstarted ledger can still choose a mode", () => {
+  const manual = create();
+  run(manual, "start-in-person", {});
+  assert.throws(() => run(manual, "open-online", {}), /Finish the current game/);
+  const online = create();
+  run(online, "open-online", {});
+  assert.throws(() => run(online, "start-in-person", {}), /already underway/);
+  assert.throws(() => run(online, "set-bids", { round: 1, bids: seats(3, 2, 2, 2) }), /online table/);
+  run(manual, "finish-group-game", {});
+  const next = run(manual, "group-next", { mode: "manual", players: manual.players, dealerId: "1" });
+  assert.throws(() => run(next, "open-online", {}), /Finish the current game/);
+});
+
 test("scores in tenths and projects several pending regular calls", () => {
   const game = create();
   run(game, "set-bids", { round: 1, bids: seats(4, 2, 2, 2) });

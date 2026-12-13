@@ -333,7 +333,7 @@ test("an online ledger backup displays archived scores and the carried balance",
   }
 });
 
-test("a fresh phone takes over by exact name and keeps the same private hand", async ({ browser }) => {
+test("a fresh phone can take over by exact name only after the active player leaves", async ({ browser }) => {
   const worker = await localWorker();
   const phone = devices[browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7"];
   const first = await browser.newPage(phone);
@@ -362,6 +362,15 @@ test("a fresh phone takes over by exact name and keeps the same private hand", a
     await second.getByRole("button", { name: "Join as player" }).tap();
     await expect(second.getByRole("alert")).toContainText("exact registered player name");
     await second.getByLabel("Your registered name").fill("Name1");
+    await second.getByRole("button", { name: "Join as player" }).tap();
+    await expect(second.getByRole("alert")).toContainText("already at the table");
+    await expect(hand(second)).toHaveCount(0);
+    expect(await labels(first)).toEqual(original);
+    await first.getByRole("button", { name: "Table controls" }).tap();
+    await first.getByText("Manage game", { exact: true }).tap();
+    first.once("dialog", dialog => dialog.accept());
+    await first.getByRole("button", { name: "Leave game" }).tap();
+    await expect(first.getByRole("button", { name: "Return to game" })).toBeVisible();
     await second.getByRole("button", { name: "Join as player" }).tap();
     await expect(hand(second)).toHaveCount(13);
     await expect(hand(first)).toHaveCount(0);

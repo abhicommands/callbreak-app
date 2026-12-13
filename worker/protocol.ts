@@ -8,6 +8,7 @@ const fields: Record<string, string[]> = {
   create: ["name", "players", "weights", "stake", "currency", "startDealerIndex", "autoAwardEnabled", "mode", "minimumBid", "rulesVersion", "pace", "practice", "botIds"],
   "register-member": ["id", "name"],
   "open-online": ["settings"],
+  "start-in-person": [],
   "seat-online-game": ["players", "dealerId", "settings", "practice"],
   "finish-group-game": [],
   "mark-paid": [],

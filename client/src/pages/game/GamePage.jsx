@@ -187,7 +187,7 @@ export default function GamePage({ seriesId }) {
   return (
     <PageWrap>
       <GameHeader game={game} connected={connected} />
-      {!editorKey && !member && <PlayerClaim game={game} onEditor={storeEditor} />}
+      {!snapshot.tableLocked && !editorKey && !member && <PlayerClaim game={game} onEditor={storeEditor} />}
       <PlayActions key={gameId} snapshot={snapshot} editorKey={editorKey} hostId={hostId}
         busy={saving} command={command} openRound={openRound} onPlay={showGame}
         onBalances={() => setSection("Balances")} />

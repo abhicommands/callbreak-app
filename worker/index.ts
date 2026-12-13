@@ -17,7 +17,7 @@ import {
 import { OnlineTable, TABLE_KEY, TABLE_ROUTE } from "./onlineTable";
 
 interface Env {
-  LEDGER: DurableObjectNamespace<TableLedger>;
+  LEDGER: DurableObjectNamespace<GroupLedger>;
   LEDGER_IDLE_SECONDS?: string;
 }
 
@@ -35,16 +35,17 @@ const IDLE_SECONDS = 7 * 24 * 60 * 60;
 const EXPIRY_KEY = "expiresAt";
 const EXPIRED_MESSAGE = "This ledger expired. Restore a backup from the home page to continue.";
 
-function snapshot(game: Game, revision: number, expiresAt: number | null, phase?: string) {
+function snapshot(game: Game, revision: number, expiresAt: number | null, table?: { phase: string; locked?: boolean }) {
   return { version: VERSION, revision, expiresAt, game: publicGame(game), summary: getSummary(game),
-    ...(phase && { onlineTable: true }), ...(phase === "ended" && { tableEnded: true }) };
+    ...(table && { onlineTable: true, tablePhase: table.phase, tableLocked: Boolean(table.locked) }),
+    ...(table?.phase === "ended" && { tableEnded: true }) };
 }
 
 function parseGame(data: string): Game {
   return JSON.parse(data);
 }
 
-export class TableLedger extends DurableObject<Env> {
+export class GroupLedger extends DurableObject<Env> {
   private table: OnlineTable = new OnlineTable(this.ctx, {
     exists: () => Boolean(this.findLedger()),
     roster: () => {
@@ -67,12 +68,12 @@ export class TableLedger extends DurableObject<Env> {
     write: (seriesId, action, payload, at) => this.writeOnlineLedger(seriesId, action, payload, at),
     publish: () => {
       const row = this.requireLedger();
-      this.broadcast(snapshot(parseGame(row.game), row.revision, this.expiresAt(), this.table.room?.phase));
+      this.broadcast(snapshot(parseGame(row.game), row.revision, this.expiresAt(), this.table.room));
     },
     backup: () => this.backup(),
     snapshot: () => {
       const row = this.findLedger();
-      return row ? snapshot(parseGame(row.game), row.revision, this.expiresAt(), this.table.room?.phase) : null;
+      return row ? snapshot(parseGame(row.game), row.revision, this.expiresAt(), this.table.room) : null;
     },
     pendingTie: () => {
       const row = this.findLedger();
@@ -211,7 +212,7 @@ export class TableLedger extends DurableObject<Env> {
     if (kept) {
       this.table.notify();
       const row = this.findLedger();
-      if (row) this.broadcast(snapshot(parseGame(row.game), row.revision, this.expiresAt(), this.table.room?.phase));
+      if (row) this.broadcast(snapshot(parseGame(row.game), row.revision, this.expiresAt(), this.table.room));
       return;
     }
     const sockets = this.ctx.getWebSockets();
@@ -254,7 +255,7 @@ export class TableLedger extends DurableObject<Env> {
     const row = this.requireLedger();
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
-    server.send(JSON.stringify(snapshot(parseGame(row.game), row.revision, this.expiresAt(), this.table.room?.phase)));
+    server.send(JSON.stringify(snapshot(parseGame(row.game), row.revision, this.expiresAt(), this.table.room)));
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -454,7 +455,7 @@ export class TableLedger extends DurableObject<Env> {
         if (receipt) {
           assert(matches(fingerprint, receipt.fingerprint), 409, "Idempotency key already used for a different request.");
           return {
-            view: snapshot(parseGame(row.game), row.revision, currentExpiry, room?.phase),
+            view: snapshot(parseGame(row.game), row.revision, currentExpiry, room),
             committedRevision: receipt.revision,
             replayed: true,
           };
@@ -554,7 +555,7 @@ export class TableLedger extends DurableObject<Env> {
       }
       this.sql.exec("INSERT INTO receipt VALUES (?, ?, ?)", key, revision, fingerprint);
       const expiresAt = await this.refreshExpiry(txn, at, currentExpiry);
-      return { view: snapshot(game, revision, expiresAt, this.table.room?.phase), committedRevision: revision, replayed: false };
+      return { view: snapshot(game, revision, expiresAt, this.table.room), committedRevision: revision, replayed: false };
     });
 
     if (!result.replayed) {
@@ -614,7 +615,7 @@ export class TableLedger extends DurableObject<Env> {
         if (route === "editor" || route === "export") return await this.editorRead(request, route);
         if (route === "snapshot") {
           const row = this.requireLedger();
-          return json(snapshot(parseGame(row.game), row.revision, this.expiresAt(), this.table.room?.phase));
+          return json(snapshot(parseGame(row.game), row.revision, this.expiresAt(), this.table.room));
         }
       }
       if (request.method === "POST" && ["setup", "command", "recover"].includes(route)) {

@@ -87,15 +87,21 @@ test("three bots finish a practice game without changing the group's outstanding
     const old = host;
     const hand = old.view.hand;
     await request(ledger + "/claim", phone, { name: "a" }, 400);
-    const claim = await request(ledger + "/claim", phone, { name: "A" });
-    assert.equal(claim.owner, true);
-    host = await connect(phone);
-    await waitFor(() => old.view.seat === -1);
-    assert.deepEqual(old.view.hand, []);
+    await request(ledger + "/claim", phone, { name: "A" }, 409);
+    await request(table + "/join", phone, { name: "A" }, 409);
+    const second = await connect(phone);
+    assert.equal(second.view.seat, -1);
+    assert.deepEqual(old.view.hand, hand);
+    assert.deepEqual(second.view.hand, []);
+    await request(table + "/command", phone, { action: "pause", revision: host.view.revision }, 403);
+    await act("leave");
+    await request(ledger + "/claim", phone, { name: "A" });
+    await waitFor(() => old.view.seat === -1 && second.view.host);
+    host = second;
     assert.deepEqual(host.view.hand, hand);
-    await request(table + "/command", editor, { action: "pause", revision: host.view.revision }, 403);
+    assert.deepEqual(old.view.hand, []);
+    await request(ledger + "/editor", editor, undefined, 403);
     assert.deepEqual(host.view.playedCards, []);
-    assert.equal(old.view.playedCards, undefined);
     await request(table + "/command", phone, { action: "react", value: "💋", target: host.view.seats.length,
       revision: host.view.revision }, 400);
     const target = (host.view.seat + 1) % 4;
@@ -178,6 +184,8 @@ test("three bots finish a practice game without changing the group's outstanding
     await waitFor(() => host.view.turn === host.view.seat);
     const nextHand = host.view.hand;
     const returning = hex(32);
+    await request(table + "/join", returning, { name: "A" }, 409);
+    await act("leave");
     await request(table + "/join", returning, { name: "A" });
     const again = await connect(returning);
     await waitFor(() => host.view.seat === -1);

@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "callbreak-app",
-  "main": "worker/index.ts",
+  "main": "worker/transition.ts",
   "compatibility_date": "2026-11-24",
   "workers_dev": true,
   "preview_urls": true,
@@ -11,7 +11,7 @@
     "run_worker_first": ["/api", "/api/*"]
   },
   "durable_objects": {
-    "bindings": [{ "name": "LEDGER", "class_name": "TableLedger" }]
+    "bindings": [{ "name": "LEDGER", "class_name": "GroupLedger" }]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Ledger"] },
@@ -20,11 +20,12 @@
     { "tag": "v4-new-games", "new_sqlite_classes": ["GameLedger"] },
     { "tag": "v5-retire-callbreak-ledger", "deleted_classes": ["CallbreakLedger"] },
     { "tag": "v6-table-ledger", "new_sqlite_classes": ["TableLedger"] },
-    { "tag": "v7-retire-game-ledger", "deleted_classes": ["GameLedger"] }
+    { "tag": "v7-retire-game-ledger", "deleted_classes": ["GameLedger"] },
+    { "tag": "v8-group-ledger", "new_sqlite_classes": ["GroupLedger"] }
   ],
   "previews": {
     "durable_objects": {
-      "bindings": [{ "name": "LEDGER", "class_name": "TableLedger" }]
+      "bindings": [{ "name": "LEDGER", "class_name": "GroupLedger" }]
     }
   },
   "env": {

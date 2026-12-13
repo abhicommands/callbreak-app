@@ -277,6 +277,7 @@ test("four authenticated players rebid the same cards, recover seats, substitute
   await waitFor(() => game.players.every((player) => player.view.hand.length === 13));
   const original = game.players.map((player) => player.view.hand);
   assert.equal(new Set(original.flat()).size, 52);
+  const originalSeatIds = host.view.seats.map((seat) => seat.id);
   const corySeat = cory.view.seat;
   const coryId = String(corySeat + 1);
   const hostSeat = host.view.seat;
@@ -300,20 +301,29 @@ test("four authenticated players rebid the same cards, recover seats, substitute
   cory.socket.close();
   await waitFor(() => host.view.seats[corySeat].online === false);
   assert.equal(arun.view.clock, null);
+  const attemptedTakeover = game.actor("Cory on another phone");
+  assert.equal((await game.request(game.path + "/join", {
+    player: attemptedTakeover, body: { name: "Cory" },
+  })).status, 409);
+  assert.equal((await game.request(game.ledger + "/claim", {
+    player: attemptedTakeover, body: { name: "Cory" },
+  })).status, 409);
+  await cory.connect();
+  await waitFor(() => host.view.seats[corySeat].online);
+  assert.deepEqual(cory.view.hand, original[3]);
   const newBrowser = game.actor("Cory on another phone");
   await game.join(newBrowser);
   assert.deepEqual(newBrowser.view.hand, []);
   await waitFor(() => host.view.requests.length === 1);
   const { id: requestId } = host.view.requests[0];
-  assert.equal((await game.command(host, "approve", { requestId, target: arun.view.seat, replace: true })).status, 409);
-  await game.apply(host, "approve", { requestId, target: corySeat });
-  await waitFor(() => newBrowser.view.seat === corySeat);
+  assert.equal((await game.command(host, "approve", { requestId, target: arun.view.seat })).status, 409);
+  await game.apply(host, "approve", { requestId, target: corySeat, replace: true });
+  await waitFor(() => newBrowser.view.seat === corySeat && cory.view.seat === -1);
   assert.deepEqual(newBrowser.view.hand, original[3]);
-  assert.equal(newBrowser.view.seats[corySeat].name, "Cory");
-  await cory.connect();
-  assert.deepEqual(cory.view.hand, []);
-  assert.equal(cory.view.seat, -1);
+  assert.equal(newBrowser.view.seats[corySeat].name, newBrowser.name);
+  assert.equal(cory.view.spectating, true);
   assert.equal((await game.command(cory, "play", { value: original[3][0] })).status, 403);
+  await game.apply(cory, "leave");
   host.socket.close();
   await waitFor(() => arun.view.seats[hostSeat].online === false);
   assert.equal((await game.command(arun, "start")).status, 403);
@@ -347,12 +357,15 @@ test("four authenticated players rebid the same cards, recover seats, substitute
   const first = (await game.request(`${game.ledger}/snapshot`)).data;
   const scores = first.game.roundData[1];
   for (const [id, tricks] of Object.entries(scores.actuals)) {
-    assert.equal(recoveredHost.view.seats.find((seat) => seat.id === id).wins, tricks);
+    const originalSeat = originalSeatIds.indexOf(id);
+    assert.notEqual(originalSeat, -1);
+    assert.equal(recoveredHost.view.seats[originalSeat].wins, tricks);
   }
   assert.equal(scores.status, "PLAYED");
   assert.equal(Object.values(scores.actuals).reduce((a, b) => a + b), 13);
   assert.deepEqual(scores.points, Object.fromEntries(Object.keys(scores.bids).map((id) =>
     [id, calcPoints(scores.bids[id], scores.actuals[id])])));
+  assert.equal(first.game.players[corySeat].id, originalSeatIds[corySeat]);
   assert.equal(first.game.players[corySeat].name, "Cory");
   await wait(Math.max(0, revealUntil - Date.now()) + 25);
   await visitor.connect();
@@ -626,8 +639,12 @@ test("a recurring group switches modes, keeps member IDs, confirms payments once
   assert.equal((await command(host, side.revision, "group-next", config)).status, 200);
   const manual = await snapshot();
   assert.equal(manual.game.gameIndex, 2);
+  assert.equal((await command(host, manual.revision, "open-online")).status, 409);
   assert.deepEqual(manual.summary.payouts, side.summary.payouts);
   assert.equal((await command(host, side.revision, "mark-paid")).status, 409);
+  assert.equal((await command(host, side.revision, "group-next", {
+    ...config, mode: "online",
+  })).status, 409);
   const key = randomUUID();
   assert.equal((await command(host, manual.revision, "mark-paid", {}, key)).status, 200);
   assert.equal((await command(host, manual.revision, "mark-paid", {}, key)).data.replayed, true);
@@ -647,6 +664,13 @@ test("a recurring group switches modes, keeps member IDs, confirms payments once
   assert.equal(host.view.phase, "lobby");
   assert.equal(host.view.seats.filter((s) => s.reserved).length, 4);
   await game.apply(host, "start");
+  const activeOnline = await game.request(game.ledger + "/snapshot");
+  assert.equal((await game.request(game.ledger + "/command", {
+    player: host, body: { expectedRevision: activeOnline.data.revision, action: "group-next",
+      payload: { mode: "manual", players: activeOnline.data.game.players, hostId: host.view.seats[host.view.seat].id,
+        dealerId: activeOnline.data.game.roundInfo[1].dealerId,
+        settings: activeOnline.data.game.settlementConfig } },
+  })).status, 409);
   assert.equal(host.view.gameIndex, 3);
   assert.equal(host.view.seats[host.view.seat].id, hostId);
   assert.deepEqual(host.view.settings.weights, [5, 10, 15]);
@@ -839,4 +863,225 @@ test("new groups need no backup codes and the same name reclaims a departed lobb
   const sender = newDevice.view.seats[newDevice.view.seat].id;
   assert.equal(newDevice.view.reactions[sender].targetId, target);
   assert.equal((await game.request(game.path + "/recover", { player: host, body: { newToken: hex(32) } })).status, 403);
+});
+
+test("spectators see public cards, can view one consenting hand, and hosts can lock and manage the table", async t => {
+  const worker = await localWorker();
+  t.after(() => worker.dispose());
+  await worker.start();
+  const game = harness(t, worker.origin);
+  const [host, ...guests] = game.players;
+  await game.setup({ bidSeconds: 0, playSeconds: 0 });
+  assert.equal((await game.command(host, "lock", { value: true })).status, 409);
+  for (const player of guests) await game.join(player);
+  await waitFor(() => host.view.seats.every(seat => seat?.online));
+  await game.apply(host, "start");
+
+  const activeDuplicate = game.actor(guests[0].name);
+  assert.equal((await game.request(game.path + "/join", {
+    player: activeDuplicate, body: { name: guests[0].name },
+  })).status, 409);
+  assert.equal((await game.request(game.ledger + "/claim", {
+    player: activeDuplicate, body: { name: guests[0].name },
+  })).status, 409);
+  const duplicateSeat = guests[0].view.seat;
+  guests[0].socket.close();
+  await waitFor(() => host.view.seats[duplicateSeat]?.online === false);
+  const reconnectDuplicate = game.actor(guests[0].name);
+  assert.equal((await game.request(game.path + "/join", {
+    player: reconnectDuplicate, body: { name: guests[0].name },
+  })).status, 409);
+  assert.equal((await game.request(game.ledger + "/claim", {
+    player: reconnectDuplicate, body: { name: guests[0].name },
+  })).status, 409);
+  await guests[0].connect();
+  await waitFor(() => host.view.seats[duplicateSeat]?.online);
+
+  const spectator = game.actor("Table watcher");
+  await game.join(spectator);
+  await waitFor(() => host.view.requests.length === 1 && host.view.spectators?.length === 1);
+  let request = host.view.requests[0];
+  assert.equal(request.name, spectator.name);
+  assert.equal(request.id, spectator.view.spectatorId);
+  assert.equal(spectator.view.spectating, true);
+  assert.equal(spectator.view.seat, -1);
+  assert.deepEqual(spectator.view.hand, []);
+  assert.deepEqual(spectator.view.legal, []);
+  assert.equal(Object.hasOwn(spectator.view, "sharedHand"), false);
+  assert.equal(Object.hasOwn(spectator.view, "hands"), false);
+
+  const target = guests[0];
+  const targetId = target.view.seats[target.view.seat].id;
+  const { gameIndex, revision } = spectator.view;
+  await game.apply(host, "react", { target: targetId, value: "👏" });
+  await waitFor(() => spectator.view.revision > revision);
+  assert.equal((await game.command(spectator, "request-hand", {
+    target: targetId, revision, gameIndex: gameIndex - 1,
+  })).status, 409);
+  await game.apply(spectator, "request-hand", { target: targetId, revision, gameIndex });
+  await waitFor(() => target.view.handRequests?.some(item => item.id === request.id));
+  assert.deepEqual(target.view.handRequests.find(item => item.id === request.id), {
+    id: request.id, name: spectator.name, status: "pending",
+  });
+  assert.equal((await game.command(host, "answer-hand", { requestId: request.id, value: "approve" })).status, 403);
+  await game.apply(target, "answer-hand", { requestId: request.id, value: "approve", revision, gameIndex });
+  await waitFor(() => spectator.view.watch?.status === "approved" && spectator.view.sharedHand?.length === 13);
+  assert.deepEqual(spectator.view.sharedHand, target.view.hand);
+  await game.bidAll(game.players, [3, 3, 3, 3]);
+  for (let play = 0; play < 4; play++) {
+    const seat = host.view.turn;
+    const player = game.players.find(candidate => candidate.view.seat === seat);
+    await waitFor(() => player.view.turn === seat && player.view.legal.length > 0);
+    await game.apply(player, "play", { value: player.view.legal[0] });
+  }
+  await waitFor(() => spectator.view.publicTricks?.length === 1);
+  assert.equal(spectator.view.publicTricks[0].plays.length, 4);
+  assert.ok(spectator.view.publicTricks[0].plays.every(play => play.id && play.name && play.card));
+  for (const player of game.players) assert.equal(Object.hasOwn(player.view, "sharedHand"), false);
+  assert.equal((await game.command(spectator, "request-hand", { target: host.view.seats[host.view.seat].id })).status, 409);
+  await game.apply(target, "answer-hand", { requestId: request.id, value: "revoke" });
+  await waitFor(() => spectator.view.watch?.status === "revoked" &&
+    !Object.hasOwn(spectator.view, "sharedHand"));
+  assert.equal((await game.command(host, "approve", {
+    requestId: request.id, target: guests[1].view.seat, replace: true,
+  })).status, 409);
+
+  await game.apply(host, "lock", { value: true });
+  assert.equal(host.view.locked, true);
+  await waitFor(() => spectator.view.phase === "blocked");
+  assert.equal(spectator.view.publicTricks, undefined);
+  assert.equal(spectator.view.sharedHand, undefined);
+  assert.equal((await game.command(host, "spectate", { target: guests[0].view.seat })).status, 403);
+  assert.equal((await game.command(host, "bots")).status, 409);
+  const outsider = game.actor("Locked visitor");
+  await outsider.connect();
+  assert.equal((await game.request(game.path + "/join", { player: outsider, body: { name: outsider.name } })).status, 403);
+  assert.ok(outsider.view.blocked);
+  assert.equal(Object.hasOwn(outsider.view, "hand"), false);
+  assert.equal(Object.hasOwn(outsider.view, "seats"), false);
+
+  await game.apply(host, "lock", { value: false });
+  spectator.socket.close();
+  await game.join(spectator);
+  await waitFor(() => host.view.requests.length === 1 &&
+    host.view.requests[0].id !== request.id);
+  request = host.view.requests[0];
+  await game.apply(host, "transfer-host", { target: guests[0].view.seat });
+  await waitFor(() => guests[0].view.host);
+  assert.equal(guests[0].view.owner, false);
+  assert.equal((await game.request(game.path + "/export", { player: guests[0] })).status, 403);
+  assert.equal((await game.request(game.path + "/export", { player: host })).status, 200);
+  await game.apply(host, "spectate");
+  await waitFor(() => host.view.spectating);
+  assert.equal(host.view.seat, -1);
+  await game.apply(guests[0], "spectate", { target: guests[1].view.seat });
+  await waitFor(() => guests[1].view.spectating);
+  assert.equal(guests[1].view.seat, -1);
+  await game.apply(guests[0], "ban", { target: request.id });
+  await waitFor(() => spectator.view.blocked);
+  assert.equal(Object.hasOwn(spectator.view, "seats"), false);
+  await game.apply(guests[0], "unban", { target: request.id });
+});
+
+test("hand consent cannot be reset by a kick or used to take another hand through either join path", async t => {
+  const worker = await localWorker();
+  t.after(() => worker.dispose());
+  await worker.start();
+  const game = harness(t, worker.origin);
+  const [host, first, second, fourth] = game.players;
+  await game.setup();
+  for (const player of [first, second, fourth]) await game.join(player);
+  await game.apply(host, "start");
+  const watcher = game.actor("Visitor");
+  await game.join(watcher);
+  const target = first.view.seats[first.view.seat].id;
+  const requestId = watcher.view.spectatorId;
+  await game.apply(watcher, "request-hand", { target });
+  await game.apply(first, "answer-hand", { requestId, value: "deny" });
+  await waitFor(() => watcher.view.watch?.status === "denied");
+  assert.equal(watcher.view.sharedHand, undefined);
+  await game.apply(host, "kick", { target: requestId });
+  await waitFor(() => watcher.view.kicked);
+  assert.equal(watcher.view.spectating, undefined);
+  assert.equal(watcher.view.publicTricks, undefined);
+  assert.equal((await game.command(watcher, "request-hand", { target })).status, 403);
+  assert.equal((await game.request(game.path + "/join", { player: watcher, body: { name: watcher.name } })).status, 200);
+  await waitFor(() => watcher.view.spectating);
+  assert.equal(watcher.view.canRequestHand, false);
+  assert.equal((await game.command(watcher, "request-hand", { target: second.view.seats[second.view.seat].id })).status, 409);
+
+  const allowed = game.actor("Viewer");
+  await game.join(allowed);
+  await game.apply(allowed, "request-hand", { target });
+  await game.apply(first, "answer-hand", { requestId: allowed.view.spectatorId, value: "approve" });
+  await waitFor(() => allowed.view.sharedHand?.length === 13);
+  await game.apply(allowed, "leave");
+  await game.apply(second, "leave");
+  for (const endpoint of [game.path + "/join", game.ledger + "/claim"]) {
+    const result = await game.request(endpoint, { player: allowed, body: { name: second.name } });
+    assert.equal(result.status, 409);
+    assert.match(result.data.error, /seen another hand/);
+  }
+  assert.deepEqual(allowed.view.hand, []);
+  assert.equal(allowed.view.sharedHand, undefined);
+});
+
+test("a duplicate device can reclaim the reserved seat after disconnect grace expires @extended", { timeout: 90_000 }, async t => {
+  const worker = await localWorker();
+  t.after(() => worker.dispose());
+  await worker.start();
+  const game = harness(t, worker.origin);
+  const [host, guest] = game.players;
+  await game.setup({ bidSeconds: 0, playSeconds: 0 });
+  await game.join(guest);
+  await game.apply(host, "bots");
+  await waitFor(() => host.view.seats.every(seat => seat?.online));
+  await game.apply(host, "start");
+  guest.socket.close();
+  await waitFor(() => host.view.seats[guest.view.seat]?.online === false);
+  const seat = guest.view.seat;
+  const hand = [...guest.view.hand];
+  await wait(61_000);
+  const replacement = game.actor(guest.name);
+  assert.equal((await game.request(game.ledger + "/claim", {
+    player: replacement, body: { name: guest.name },
+  })).status, 200);
+  await game.join(replacement);
+  assert.equal(replacement.view.seat, seat);
+  assert.deepEqual(replacement.view.hand, hand);
+  assert.equal((await game.command(guest, "play", { value: hand[0] })).status, 409);
+});
+
+test("locked and banned tables stay read-only while the group ledger remains public", async t => {
+  const worker = await localWorker();
+  t.after(() => worker.dispose());
+  await worker.start();
+  const game = harness(t, worker.origin);
+  const [host, ...guests] = game.players;
+  await game.setup({ bidSeconds: 0, playSeconds: 0 });
+  for (const player of guests) await game.join(player);
+  await game.apply(host, "start");
+  await game.apply(host, "lock", { value: true });
+  const outsider = game.actor("Outside");
+  const locked = await game.request(game.path + "/join", { player: outsider, body: { name: outsider.name } });
+  assert.equal(locked.status, 403);
+  await outsider.connect();
+  assert.ok(outsider.view.blocked);
+  assert.equal(Object.hasOwn(outsider.view, "seats"), false);
+  assert.ok((await game.request(game.ledger + "/snapshot")).data.game);
+  await game.apply(host, "lock", { value: false });
+  await game.join(outsider);
+  assert.equal(outsider.view.spectating, true);
+  const spectatorId = outsider.view.spectatorId;
+  await game.apply(host, "ban", { target: spectatorId });
+  await waitFor(() => outsider.view.blocked);
+  assert.ok(outsider.view.blocked);
+  assert.equal(Object.hasOwn(outsider.view, "seats"), false);
+  assert.equal((await game.request(game.path + "/join", {
+    player: game.actor("Banned return"), body: { name: outsider.name },
+  })).status, 403);
+  await game.apply(host, "unban", { target: spectatorId });
+  const replacement = game.actor(outsider.name);
+  await game.join(replacement);
+  assert.equal(replacement.view.spectating, true);
 });
