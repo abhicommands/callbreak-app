@@ -166,6 +166,7 @@ test("the Worker authorizes, commits, broadcasts, restores, and survives a resta
   const nextBody = { expectedRevision: revision, action: "next-game", payload: {} };
   const next = await apply("next-game", {}, { key: nextKey });
   assert.equal(next.game.gameIndex, 2);
+  assert.equal(next.game.roundInfo[1].dealerId, settled.game.roundInfo[5].bidderOrder[0]);
   assert.deepEqual(next.summary.payouts, settled.summary.payouts);
   assert.equal((await request("command", { token: editor, key: nextKey, body: nextBody })).data.replayed, true);
 
@@ -182,6 +183,7 @@ test("the Worker authorizes, commits, broadcasts, restores, and survives a resta
   assert.equal((await request("editor", { token: editor })).status, 403);
   assert.equal((await request("editor", { token: newEditor })).status, 200);
   const backup = (await request("export", { token: newEditor })).data;
+  assert.deepEqual(backup.events.find(e => e.action === "next-game").payload, { dealerId: next.game.roundInfo[1].dealerId });
   assert.deepEqual(backup.events.at(-1).payload, {});
   assert.ok(!JSON.stringify(backup).includes(newEditor));
 
@@ -213,7 +215,7 @@ test("the Worker authorizes, commits, broadcasts, restores, and survives a resta
   });
 });
 
-test("inactivity alarms delete the ledger and a backup restores it with a fresh deadline", { timeout: 45_000 }, async (t) => {
+test("inactivity alarms delete the ledger and a backup restores it with a fresh deadline @extended", { timeout: 45_000 }, async (t) => {
   const worker = await localWorker({ idleSeconds: 5 });
   t.after(() => worker.dispose());
   await worker.start();

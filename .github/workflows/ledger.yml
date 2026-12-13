@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Cloudflare deployment environment
+        description: Full verification, optionally followed by a deployment
         required: true
-        default: preview
+        default: verify
         type: choice
-        options: [preview, production]
+        options: [verify, preview, production]
 
 permissions:
   contents: read
@@ -34,15 +34,20 @@ jobs:
       - run: npm ci
       - run: npm audit --audit-level=high
       - run: npm run lint
-      - run: npm test
-      - run: npm exec playwright -- install --with-deps chromium webkit
-      - run: npm run test:browser
+      - if: github.event_name != 'workflow_dispatch'
+        run: npm run test:quick
+      - if: github.event_name == 'workflow_dispatch'
+        run: npm test
+      - if: github.event_name == 'workflow_dispatch'
+        run: npm exec playwright -- install --with-deps chromium webkit
+      - if: github.event_name == 'workflow_dispatch'
+        run: npm exec -- playwright test
       - run: npm run deploy:check -- --env ""
       - run: npm run deploy:check -- --env preview
 
   deploy:
     name: Publish ${{ inputs.target }}
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'workflow_dispatch' && inputs.target != 'verify' && github.ref == 'refs/heads/master'
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 15

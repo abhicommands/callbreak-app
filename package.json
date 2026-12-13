@@ -13,6 +13,7 @@
     "dev": "npm run build && wrangler dev --env \"\" --local --persist-to .wrangler/ledger-dev",
     "lint": "npm run lint -w client && tsc --noEmit",
     "test": "npm run build && node --test test/*.test.js",
+    "test:quick": "npm run build && node --test --test-skip-pattern=@extended test/*.test.js",
     "test:browser": "npm run build && playwright test",
     "build": "npm run build -w client",
     "deploy:check": "wrangler deploy --dry-run",
