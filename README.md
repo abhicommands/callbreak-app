@@ -42,7 +42,7 @@ To check the two bundles locally, run `npm run deploy:check -- --env ""` and `np
 
 ### One-time production reset
 
-Production uses the fresh SQLite-backed `TableLedger` namespace starting with `v6-table-ledger`. Old links and sessions belong to the unbound `GameLedger` namespace. Keep the historical migration tags in place. The separate `--env preview` Worker continues using its original `Ledger` namespace. Cloudflare branch previews have isolated storage.
+Production uses the SQLite-backed `TableLedger` namespace starting with `v6-table-ledger`. After cutover, `v7-retire-game-ledger` deletes the previous `GameLedger` namespace and its tables, ledgers and sessions. Keep historical migration tags in place. Future releases preserve current data. The separate `--env preview` Worker continues using its original `Ledger` namespace. Cloudflare branch previews have isolated storage.
 
 ## One link for the group
 
