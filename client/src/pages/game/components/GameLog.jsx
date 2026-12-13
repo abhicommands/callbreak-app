@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ledgerPath, request } from "../../../api.js";
 import { gameLogExport, suits } from "./gameLogExport.js";
+import BotDecisions from "./BotDecisions.jsx";
 import "./gameLogExport.css";
 
 function TrickCard({ trick, seat, player }) {
@@ -59,20 +60,23 @@ function LogViewer({ record, onClose }) {
       <h3 aria-live="polite">Round {deal.round}</h3>
       <button type="button" aria-label="Next round" disabled={index === logs.length - 1} onClick={() => setIndex(index + 1)}>›</button>
     </nav>
-    <div className="log-scroll" key={index} tabIndex={0} role="region" aria-label="Cards by trick">
-      <table aria-label={"Round " + deal.round + " cards"}>
-        <thead><tr><th scope="col">Trick</th>
-          {deal.tricks.map((_, i) => <th key={i} scope="col">{i + 1}</th>)}
-        </tr></thead>
-        <tbody>
-          {deal.players.map((player, seat) => <tr key={player.id}>
-            <th scope="row">{player.name}</th>
-            {deal.tricks.map((trick, i) => <TrickCard key={i} trick={trick} seat={seat} player={player} />)}
-          </tr>)}
-        </tbody>
-      </table>
-    </div>
-    <footer><span>Winning card</span><span>Opening card</span></footer>
+    {deal.autoAward ? <p className="auto-award-note">Bids totaled 9. Each player received their bid + 0.1 without a trick being played.</p> : <>
+      <div className="log-scroll" key={index} tabIndex={0} role="region" aria-label="Cards by trick">
+        <table aria-label={"Round " + deal.round + " cards"}>
+          <thead><tr><th scope="col">Trick</th>
+            {deal.tricks.map((_, i) => <th key={i} scope="col">{i + 1}</th>)}
+          </tr></thead>
+          <tbody>
+            {deal.players.map((player, seat) => <tr key={player.id}>
+              <th scope="row">{player.name}</th>
+              {deal.tricks.map((trick, i) => <TrickCard key={i} trick={trick} seat={seat} player={player} />)}
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+      <footer><span>Winning card</span><span>Opening card</span></footer>
+    </>}
+    {deal.botDecisions?.length > 0 && <BotDecisions key={index} deal={deal} />}
   </dialog>;
 }
 
@@ -81,7 +85,8 @@ export default function GameLog({ record, currentGame }) {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const { seriesId, gameId } = record ?? currentGame;
-  const hasLog = record ? record.logs?.length : Object.values(currentGame.roundData).some((deal) => deal.status === "PLAYED");
+  const hasLog = record ? record.logs?.length : currentGame.hasGameLog ||
+    Object.values(currentGame.roundData).some((deal) => deal.status === "PLAYED");
   if (!hasLog) return null;
 
   async function viewLog() {

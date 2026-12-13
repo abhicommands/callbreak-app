@@ -19,6 +19,8 @@ import { OnlineTable, TABLE_KEY, TABLE_ROUTE } from "./onlineTable";
 interface Env {
   LEDGER: DurableObjectNamespace<GroupLedger>;
   LEDGER_IDLE_SECONDS?: string;
+  BOT_TEST_DELAY_MS?: string;
+  BOT_ROLLOUT?: string;
 }
 
 type Game = ReturnType<typeof createGame>;
@@ -47,6 +49,8 @@ function parseGame(data: string): Game {
 
 export class GroupLedger extends DurableObject<Env> {
   private table: OnlineTable = new OnlineTable(this.ctx, {
+    practiceBots: () => this.env.BOT_ROLLOUT === "practice",
+    testBotDelay: () => this.env.BOT_TEST_DELAY_MS === "100" ? 100 : undefined,
     exists: () => Boolean(this.findLedger()),
     roster: () => {
       const row = this.findLedger();
@@ -499,7 +503,7 @@ export class GroupLedger extends DurableObject<Env> {
           this.sql.exec("UPDATE ledger SET editor = ?, revision = ? WHERE id = 1", replacement!, revision);
         } else {
           if (typeof action !== "string") throw new HttpError(400, "Provide a ledger command.");
-          assert(!["record-online-round", "record-online-bids", "record-online-highbid", "abandon-online-round", "next-online-game",
+          assert(!["record-online-round", "award-online-round", "record-online-bids", "record-online-highbid", "abandon-online-round", "next-online-game",
             "start-online-side", "score-online-side", "close-online-side", "seat-online-game", "register-member", "close-group-game"]
             .includes(action), 409, "Online games are recorded by the table.");
           if (action === "resolve-game") {

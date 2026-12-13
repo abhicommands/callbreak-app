@@ -231,6 +231,8 @@ function DealResults({ board, view, next, command, ready, serverOffset }) {
     {tie.length > 0 ? <TieSettlement players={tie} ready={ready} previews={view.scores.summary.tiePreviews} roster={view.scores.summary.players}
       onSettle={view.host ? (value) => command("settle", { value }) : undefined} /> :
       <div className="match-advance">
+        {!view.side && view.scores?.game.roundData[view.round]?.status === "AUTO_AWARDED" &&
+          <span className="deal-countdown">Total 9 · Each bid + 0.1</span>}
         {view.nextDealAt && <DealCountdown deadline={view.nextDealAt} serverOffset={serverOffset} />}
         {next}
       </div>}

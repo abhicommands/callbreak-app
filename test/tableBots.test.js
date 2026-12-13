@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { legalCards, winningPlay } from "../server/src/services/callbreakCards.js";
+import { decideBid, decidePlay, possibleOwners } from "../server/src/services/tableBots.js";
+
+const ranks = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
+const deck = ["S", "H", "C", "D"].flatMap(suit => ranks.map(rank => suit + rank));
+const base = (overrides = {}) => ({
+  seat: 0, hand: ["SA", "SK", "SQ", "S8", "S4", "HA", "H7", "C9", "C5", "D8", "D6", "D4", "D2"],
+  bids: [null, null, null, null], wins: [0, 0, 0, 0], trick: [], tricks: [], round: 1,
+  totals: [0, 0, 0, 0], previousPoints: [[], [], [], []], dealer: 3, minimumBid: 9,
+  attempts: 1, weights: [5, 10, 15], stake: 1, ...overrides,
+});
+
+function checkDecision(decision, { kind, hand, legal } = {}) {
+  assert.equal(typeof decision, "object");
+  assert.ok(Number.isInteger(decision.samples) && decision.samples >= 0);
+  assert.equal(typeof decision.reason, "string");
+  assert.ok(decision.reason.trim().length > 0);
+  if (kind === "bid") assert.ok(Number.isInteger(decision.value) && decision.value >= 1 && decision.value <= 13);
+  if (kind === "play") {
+    assert.ok(hand.includes(decision.value), `${decision.value} must be from the acting hand`);
+    assert.ok(legal.includes(decision.value), `${decision.value} must be legal`);
+  }
+  if (decision.alternative !== undefined) assert.notEqual(decision.alternative, decision.value);
+}
+
+test("bids are bounded, explained, deterministic, and strong hands support high calls", () => {
+  const weak = base({ hand: ["S2", "H2", "H3", "H4", "C2", "C3", "C4", "D2", "D3", "D4", "D5", "D6", "D7"] });
+  const strong = base({ hand: ["SA", "SK", "SQ", "SJ", "S10", "S9", "S8", "S7", "S6", "S5", "S4", "S3", "S2"] });
+  const low = decideBid(weak);
+  const high = decideBid(strong);
+  checkDecision(low, { kind: "bid" });
+  checkDecision(high, { kind: "bid" });
+  assert.ok(high.value > low.value, `all-spade hand (${high.value}) should outbid weak hand (${low.value})`);
+  assert.ok(high.value >= 8, `a near-certain 13-trick hand should support a high call, received ${high.value}`);
+  assert.deepEqual(decideBid(strong), high);
+});
+
+test("a weak last bidder can force the round-one exact-nine auto-award, while round five bids its hand", () => {
+  const weakHand = ["S2", "H2", "H3", "H4", "C2", "C3", "C4", "D2", "D3", "D4", "D5", "D6", "D7"];
+  const ordinaryBids = [1, 1, 1, null];
+  const early = decideBid(base({ seat: 3, hand: weakHand, bids: ordinaryBids, dealer: 3, round: 1 }));
+  checkDecision(early, { kind: "bid" });
+  assert.equal(ordinaryBids.reduce((sum, value) => sum + (value ?? 0), 0) + early.value, 9);
+  assert.match(early.reason, /auto-award/i);
+  assert.equal(early.value, 6, "the last bidder may intentionally complete the guaranteed low-payout award");
+
+  const final = decideBid(base({ seat: 3, hand: weakHand, bids: ordinaryBids, dealer: 3, round: 5 }));
+  checkDecision(final, { kind: "bid" });
+  assert.ok(final.value < early.value, `round five should bid the weak hand, received ${final.value}`);
+  assert.doesNotMatch(final.reason, /auto-award/i);
+});
+
+test("the unseen-card model rules out played cards and honors suit-void and failed-overtrump evidence", () => {
+  const view = base({
+    hand: ["SA", "SK", "SQ", "SJ", "S9", "S8", "S7", "S6", "S5", "H3", "C4", "D5"],
+    tricks: [{ plays: [
+      { seat: 0, card: "H2" }, { seat: 1, card: "C2" },
+      { seat: 2, card: "S10" }, { seat: 3, card: "S3" },
+    ], winner: 2 }],
+  });
+  const owners = possibleOwners(view);
+  assert.equal(typeof owners, "object");
+  assert.ok(!Object.hasOwn(owners, "H2"));
+  assert.ok(!Object.hasOwn(owners, "C2"));
+  assert.ok(!Object.hasOwn(owners, "S10"));
+  assert.ok(!Object.hasOwn(owners, "S3"));
+  for (const card of view.hand) assert.ok(!Object.hasOwn(owners, card), `${card} is known to the bot`);
+  const seat1 = 1 << 1;
+  const seat3 = 1 << 3;
+  for (const card of deck.filter(card => card[0] === "H" && card !== "H2")) {
+    assert.equal(owners[card] & seat1, 0, `seat 1 discarded off suit and cannot hold ${card}`);
+  }
+  for (const card of deck.filter(card => card[0] === "S" && ["SJ", "SQ", "SK", "SA"].includes(card.slice(1)))) {
+    assert.equal(owners[card] & seat3, 0, `seat 3 played under S10 and could not hold ${card}`);
+  }
+});
+
+test("play choices always follow the engine's legal-card rule", () => {
+  const cases = [
+    base({ hand: ["H2", "HA", "S3", "C2"], trick: [] }),
+    base({ hand: ["H2", "HA", "S3", "C2"], trick: [{ seat: 3, card: "H5" }] }),
+    base({ hand: ["H2", "HA", "S3", "C2"], trick: [{ seat: 3, card: "H5" }, { seat: 0, card: "HA" }, { seat: 1, card: "H7" }] }),
+    base({ hand: ["S2", "S3", "SA", "C2"], trick: [{ seat: 3, card: "H5" }, { seat: 0, card: "S6" }, { seat: 1, card: "S8" }] }),
+    base({ hand: ["S2", "H2"], trick: [{ seat: 3, card: "C5" }, { seat: 0, card: "D6" }, { seat: 1, card: "C7" }] }),
+  ];
+  for (const view of cases) {
+    const legal = legalCards(view.hand, view.trick);
+    const choice = decidePlay(view);
+    checkDecision(choice, { kind: "play", hand: view.hand, legal });
+  }
+});
+
+test("intent is calculated from private hand and public events, not supplied opponent hands", () => {
+  const view = base({ bids: [null, 3, 2, 2], wins: [2, 1, 2, 0], totals: [3, -4, 12, 7] });
+  const play = decidePlay(view);
+  const bid = decideBid(view);
+  const hostile = {
+    ...view,
+    hands: [view.hand, ["SA"], ["SK"], ["SQ"]],
+    opponentHands: [["HA"], ["HK"], ["HQ"]],
+    secret: { winner: 3 },
+  };
+  assert.deepEqual(decidePlay(hostile), play);
+  assert.deepEqual(decideBid(hostile), bid);
+});
+
+test("a forced overtrump and a deliberately lost trick remain legal and are explained", () => {
+  const overtrump = base({ seat: 3, hand: ["S2", "S9", "SA", "C8"],
+    trick: [{ seat: 0, card: "H5" }, { seat: 1, card: "H7" }, { seat: 2, card: "S8" }] });
+  const legal = legalCards(overtrump.hand, overtrump.trick);
+  const play = decidePlay(overtrump);
+  checkDecision(play, { kind: "play", hand: overtrump.hand, legal });
+  assert.ok(["S9", "SA"].includes(play.value), `must overtrump S8 if possible, played ${play.value}`);
+  assert.ok(play.reason.length > 0);
+});
+
+test("the same two-card endgame changes with the standings once the bot is safe", () => {
+  // Eleven complete tricks in play order, with the leader in the first column.
+  const tricks = [
+    "2 S6 S7 S9 SJ", "1 H2 H5 H7 H10", "0 C8 SQ C10 C3", "1 H3 HJ H4 HA",
+    "0 C5 SA C2 C4", "1 D3 D8 D10 D4", "3 D2 D5 D6 D9", "2 CJ CK C9 H6",
+    "3 DQ D7 DK S8", "2 C7 CA C6 H8", "3 DA S3 DJ S10",
+  ].map(row => {
+    const [lead, ...cards] = row.split(" ");
+    const plays = cards.map((card, n) => ({ card, seat: (Number(lead) + n) % 4 }));
+    return { plays, winner: winningPlay(plays).seat };
+  });
+  const wins = [0, 0, 0, 0];
+  for (const trick of tricks) wins[trick.winner]++;
+  assert.deepEqual(wins, [2, 3, 3, 3]);
+  function chooseAgainst(rival) {
+    const totals = [0, 1, 2, 3].map(i => i === rival || i === 3 ? 12 : 1);
+    return decidePlay(base({ seat: 3, dealer: 1, round: 5, hand: ["S5", "S2"], tricks, wins,
+      bids: [3, 3, 3, 3], trick: [{ seat: 2, card: "HK" }], totals,
+      previousPoints: totals.map(total => total === 12 ? [4, 4, 1, 3] : [3, -1, 1, -2]) }));
+  }
+  const pressure = chooseAgainst(1);
+  const protectLead = chooseAgainst(2);
+  assert.equal(pressure.samples, 3, "all three feasible remaining layouts");
+  assert.equal(pressure.value, "S5");
+  assert.equal(protectLead.value, "S2");
+  assert.match(protectLead.reason, /first-place/);
+});
+
+test("bots avoid voluntary high calls with no side pool and can finish on the rollback policy", () => {
+  const hand = deck.filter(card => card[0] === "S");
+  assert.ok(decideBid(base({ hand, weights: [0, 0, 0] })).value < 8);
+  const view = base({ fastPolicy: true, hand, bids: [null, 1, 1, 1] });
+  const bid = decideBid(view);
+  assert.equal(bid.samples, 0);
+  assert.ok(bid.value + 3 >= view.minimumBid);
+  const play = decidePlay({ ...view, bids: [bid.value, 1, 1, 1] });
+  assert.equal(play.samples, 0);
+  assert.ok(hand.includes(play.value));
+});
+
+test("tracking a complete deal never excludes the actual holder of an unseen card", () => {
+  // A coprime step gives four mixed, reproducible hands without sharing
+  // the shuffle with the code that decides the next move.
+  const hands = [0, 1, 2, 3].map(i =>
+    ranks.map((_, n) => deck[((13 * i + n) * 17 + 5) % deck.length]));
+  const view = base({ bids: [3, 2, 4, 3] });
+  for (let turn = 0; turn < 52; turn++) {
+    view.hand = hands[view.seat].slice();
+    const owners = possibleOwners(view);
+    for (const [i, hand] of hands.entries()) if (i !== view.seat) {
+      for (const card of hand) assert.ok(owners[card] & (1 << i), card + " must still be possible for seat " + i);
+    }
+    const legal = legalCards(view.hand, view.trick);
+    const { value, samples } = decidePlay(view);
+    assert.ok(legal.includes(value));
+    if (legal.length > 1) assert.ok(samples > 0 && samples <= (view.hand.length <= 2 ? 90 : 44));
+    const hand = hands[view.seat];
+    hand.splice(hand.indexOf(value), 1);
+    view.trick.push({ seat: view.seat, card: value });
+    view.seat = (view.seat + 1) % 4;
+    if (view.trick.length === 4) {
+      view.seat = winningPlay(view.trick).seat;
+      view.wins[view.seat]++;
+      view.tricks.push({ plays: view.trick, winner: view.seat });
+      view.trick = [];
+    }
+  }
+  assert.equal(view.tricks.length, 13);
+});

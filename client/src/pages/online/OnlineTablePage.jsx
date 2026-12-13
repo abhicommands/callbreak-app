@@ -286,7 +286,7 @@ function Room({ tableId }) {
                 <li key={seat} data-open={!player || player.vacant || undefined}>
                   <strong>{player?.vacant ? "Open seat" : player?.name || "Open seat"}</strong>
                   <span>{player?.host ? "Host · " : ""}{seat === view.seat ? "You · " : ""}
-                    {player?.vacant ? "Waiting" : player?.bot ? "Practice bot" : player?.left ? "Away" : player ? (player.reserved === false ? "Awaiting player" : player.online ? "Online" : "Offline · reserved") : "Waiting"}
+                    {player?.vacant ? "Waiting" : player?.bot ? (view.practiceBots ? "Practice bot" : "Smart bot") : player?.left ? "Away" : player ? (player.reserved === false ? "Awaiting player" : player.online ? "Online" : "Offline · reserved") : "Waiting"}
                   </span>
                 </li>
               ))}
@@ -314,7 +314,8 @@ function Room({ tableId }) {
                   view.seats.every(player => player?.online))} onClick={() => command("bots")}>
                   {hasBots ? "Remove bots" : "Fill with bots"}
                 </button>
-                <span>{hasBots ? "Practice only · Balances stay unchanged" : "Practice with the remaining seats."}</span>
+                <span>{view.practiceBots ? "Practice bots play without changing balances." :
+                  hasBots ? "Bots count in the ledger. You can exclude them at settlement." : "Smart bots can take the remaining seats."}</span>
               </div>
               <RulesSummary settings={view.settings} />
               <details className="table-controls lobby-settings">

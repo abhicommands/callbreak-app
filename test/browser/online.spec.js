@@ -163,7 +163,7 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     await contexts[3].setOffline(false);
     await expect(table(first).locator('.match-seat[data-online="false"]')).toHaveCount(0, { timeout: 10_000 });
 
-    for (const value of [3, 2, 2, 2]) await bid(value);
+    for (const value of [3, 3, 2, 2]) await bid(value);
     const lead = await actingPlayer("Your turn to play");
     await lead.getByRole("button", { name: "Card counter", exact: true }).tap();
     const counter = lead.getByRole("dialog", { name: "Card counter" });

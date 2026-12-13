@@ -175,3 +175,29 @@ export function dealLog(round, players, tricks, firstSeat, actuals) {
   if (actuals) valid(players.every(({ id }, i) => actuals[id] === wins[i]));
   return { round, players: players.map(player => ({ ...player })), tricks: checked, wins };
 }
+
+// Decision notes belong only to a finished deal. On import, verify that
+// each entry matches a real bot, bid or play and copy only public fields.
+export function botLog(log, bids, decisions) {
+  if (decisions === undefined) return log;
+  const valid = condition => assert(condition, 400, "Invalid bot decision log.");
+  valid(Array.isArray(decisions) && decisions.length > 0 && decisions.length <= 3 * 14);
+  const seen = new Set();
+  const isCard = value => typeof value === "string" && /^[SHCD](10|[2-9JQKA])$/.test(value);
+  const botDecisions = decisions.map(entry => {
+    valid(entry && Number.isInteger(entry.seat) && Number.isInteger(entry.trick));
+    const { seat, trick, value, samples, reason, alternative } = entry;
+    const player = log.players[seat];
+    const key = seat * 14 + trick;
+    valid(player?.bot && trick >= 0 && trick <= log.tricks.length && !seen.has(key));
+    seen.add(key);
+    const play = trick && log.tricks[trick - 1].plays.find(p => p.seat === seat);
+    valid(trick ? play?.id === player.id && play.card === value : value === bids[player.id]);
+    valid(Number.isInteger(samples) && samples >= 0 && samples <= 128);
+    valid(typeof reason === "string" && reason.length > 0 && reason.length <= 220);
+    valid(alternative === undefined || (alternative !== value && (trick ? isCard(alternative) :
+      Number.isInteger(alternative) && alternative >= 1 && alternative <= 13)));
+    return { seat, trick, value, samples, reason, ...(alternative !== undefined && { alternative }) };
+  });
+  return { ...log, botDecisions };
+}

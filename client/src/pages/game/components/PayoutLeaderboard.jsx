@@ -7,7 +7,7 @@ export default function PayoutLeaderboard({ summary, children }) {
   const bench = summary?.inactivePlayers || [];
   const uniquePlayers = new Map();
   [...active, ...bench].forEach((player) => {
-    if (player && !player.bot && !uniquePlayers.has(player.id)) {
+    if (player && !uniquePlayers.has(player.id)) {
       uniquePlayers.set(player.id, player);
     }
   });
@@ -15,6 +15,7 @@ export default function PayoutLeaderboard({ summary, children }) {
     .map((player) => ({
       id: player.id,
       name: player.name,
+      bot: player.bot,
       amount: Number(payouts[player.id] || 0),
     }))
     .sort((a, b) => b.amount - a.amount);
@@ -34,7 +35,7 @@ export default function PayoutLeaderboard({ summary, children }) {
           {rows.map((row, index) => (
             <tr key={row.id}>
               <td style={tdStyle}>{index + 1}</td>
-              <td style={{ ...tdStyle, textAlign: "left" }}>{row.name}</td>
+              <td style={{ ...tdStyle, textAlign: "left" }}>{row.name}{row.bot && !row.name.startsWith("Bot ") && <small> · Bot</small>}</td>
               <td style={tdStyle}>
                 <b className={row.amount > 0 ? "balance-credit" : row.amount < 0 ? "balance-debit" : undefined}>
                   {money(row.amount, summary.currency)}

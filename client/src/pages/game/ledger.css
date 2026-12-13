@@ -125,6 +125,11 @@
 .ledger-page .next-game button { font-size: .875rem; }
 .ledger-page .next-game form { max-width: 740px; }
 .ledger-page :is(.transfers li,.ledger-options) { border-color: var(--line); }
+.ledger-page .transfers span { overflow-wrap: anywhere; }
+.ledger-page .settle-without-bots {
+  display: flex; gap: 10px; align-items: center; min-height: 44px; font-weight: 650; cursor: pointer;
+}
+.ledger-page .settle-without-bots input { width: 20px; height: 20px; accent-color: var(--action); }
 .ledger-page .rank-number { font-weight: 500; color: var(--muted); margin-right: 4px; }
 .ledger-page .tie-actions label { width: 100%; max-width: 22rem; }
 .ledger-page .tie-actions table { margin-bottom: 6px; }

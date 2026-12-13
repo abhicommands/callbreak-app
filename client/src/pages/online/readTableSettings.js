@@ -20,7 +20,6 @@ export function readTableSettings(form) {
     playSeconds: form.has("playSeconds") ? Number(form.get("playSeconds")) : undefined,
     showBacks: form.has("showBacks") ? form.get("showBacks") === "true" : undefined,
     cardCounter: form.has("bidSeconds") ? form.has("cardCounter") : undefined,
-    botDelayMs: form.has("botDelayMs") ? Number(form.get("botDelayMs")) : undefined,
     minimumBid: Number(form.get("minimumBid")),
   };
 }

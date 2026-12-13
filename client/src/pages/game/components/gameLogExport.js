@@ -6,11 +6,13 @@ export const suits = {
 // keeps its score even if a substitute played some of the cards.
 export function gameLogExport(record) {
   const { game, summary } = record.ledger ?? {};
-  const rounds = record.logs.map(({ round, players, tricks, wins }) => {
+  const rounds = record.logs.map(({ round, players, tricks, wins, botDecisions, autoAward }) => {
     const deal = game?.roundData[round];
     const order = game?.roundInfo[round];
     return {
       round,
+      ...(autoAward && { autoAward: true }),
+      ...(botDecisions?.length && { botDecisions }),
       dealerId: order?.dealerId,
       bidderOrder: order?.bidderOrder,
       players: players.map(({ id, name, bot }, seat) => ({

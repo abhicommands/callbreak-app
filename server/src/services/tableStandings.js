@@ -7,7 +7,7 @@ export function tableStandings({ scores, seats, phase, side, round }) {
   const saved = game.roundData[round];
   // A host can empty or replace seats on the results screen. Results still
   // belong to the four players whose bids were locked for this deal.
-  const posted = Boolean(side) || saved?.status === "PLAYED";
+  const posted = Boolean(side) || ["PLAYED", "AUTO_AWARDED"].includes(saved?.status);
   const credited = seats.map((player, seat) => {
     const bidder = posted ? game.players[seat] : player;
     const id = player?.bidderId ?? bidder?.id;
