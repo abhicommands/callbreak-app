@@ -9,7 +9,7 @@ const base = (overrides = {}) => ({
   seat: 0, hand: ["SA", "SK", "SQ", "S8", "S4", "HA", "H7", "C9", "C5", "D8", "D6", "D4", "D2"],
   bids: [null, null, null, null], wins: [0, 0, 0, 0], trick: [], tricks: [], round: 1,
   totals: [0, 0, 0, 0], previousPoints: [[], [], [], []], dealer: 3, minimumBid: 9,
-  attempts: 1, weights: [5, 10, 15], stake: 1, ...overrides,
+  weights: [5, 10, 15], stake: 1, ...overrides,
 });
 
 function checkDecision(decision, { kind, hand, legal } = {}) {
@@ -37,7 +37,7 @@ test("bids are bounded, explained, deterministic, and strong hands support high 
   assert.deepEqual(decideBid(strong), high);
 });
 
-test("a weak last bidder can force the round-one exact-nine auto-award, while round five bids its hand", () => {
+test("the last bot must reach nine in every round, with an auto-award only in rounds one to four", () => {
   const weakHand = ["S2", "H2", "H3", "H4", "C2", "C3", "C4", "D2", "D3", "D4", "D5", "D6", "D7"];
   const ordinaryBids = [1, 1, 1, null];
   const early = decideBid(base({ seat: 3, hand: weakHand, bids: ordinaryBids, dealer: 3, round: 1 }));
@@ -48,7 +48,8 @@ test("a weak last bidder can force the round-one exact-nine auto-award, while ro
 
   const final = decideBid(base({ seat: 3, hand: weakHand, bids: ordinaryBids, dealer: 3, round: 5 }));
   checkDecision(final, { kind: "bid" });
-  assert.ok(final.value < early.value, `round five should bid the weak hand, received ${final.value}`);
+  assert.equal(final.value, 6);
+  if (final.alternative != null) assert.ok(final.alternative > 6);
   assert.doesNotMatch(final.reason, /auto-award/i);
 });
 

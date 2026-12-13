@@ -327,7 +327,26 @@ test("online totals of exactly nine auto-award the first four rounds and round f
   assert.deepEqual(history.data.logs.map(log => log.round), [5]);
 });
 
-test("a configured minimum above nine rejects nine and asks for a rebid", async t => {
+test("a final bidder who times out must still bring three ones up to nine", async t => {
+  const worker = await localWorker();
+  t.after(() => worker.dispose());
+  await worker.start();
+  const game = harness(t, worker.origin);
+  const [host, ...guests] = game.players;
+  await game.setup({ bidSeconds: 3, playSeconds: 0, minimumBid: 4 });
+  for (const player of guests) await game.join(player);
+  await game.apply(host, "start");
+  await game.bidAll(game.players, [1, 1, 1]);
+  const last = game.players.find(player => player.view.seat === host.view.turn);
+  await waitFor(() => last.view.minimumCall === 6);
+  assert.equal((await game.command(last, "bid", { value: 5 })).status, 400);
+  await waitFor(() => host.view.phase === "between", 8000);
+  const saved = host.view.scores.game.roundData[1];
+  assert.equal(saved.status, "AUTO_AWARDED");
+  assert.deepEqual(Object.values(saved.points).sort(), [1.1, 1.1, 1.1, 6.1]);
+});
+
+test("the final bidder must cover a higher table minimum without clearing earlier bids", async t => {
   const worker = await localWorker();
   t.after(() => worker.dispose());
   await worker.start();
@@ -337,18 +356,26 @@ test("a configured minimum above nine rejects nine and asks for a rebid", async 
   for (const player of guests) await game.join(player);
   await game.apply(host, "start");
   const initialHands = game.players.map(player => [...player.view.hand]);
-  await game.bidAll(game.players, [3, 2, 2, 2]);
-  await waitFor(() => host.view.attempts === 2);
+  await game.bidAll(game.players, [3, 2, 2]);
+  const last = game.players.find(player => player.view.seat === host.view.turn);
+  await waitFor(() => last.view.revision === host.view.revision);
+  const { revision, turn, seats } = last.view;
+  assert.equal(last.view.minimumCall, 3);
+  const rejected = await game.command(last, "bid", { value: 2 });
+  assert.equal(rejected.status, 400);
+  assert.match(rejected.data.error, /at least 3.*total of 10/);
   assert.equal(host.view.phase, "bidding");
+  assert.equal(host.view.revision, revision);
+  assert.equal(host.view.turn, turn);
   assert.deepEqual(game.players.map(player => player.view.hand), initialHands);
-  assert.deepEqual(host.view.seats.map(player => player.bid), [null, null, null, null]);
-  await game.bidAll(game.players, [4, 2, 2, 2]);
+  assert.deepEqual(host.view.seats.map(p => p.bid), seats.map(p => p.bid));
+  await game.bidAll(game.players, [3]);
   assert.equal(host.view.phase, "playing");
   assert.equal(host.view.round, 1);
   assert.equal(host.view.scores.game.roundData[1]?.status, "BIDS_SET");
 });
 
-test("four authenticated players rebid the same cards, recover seats, substitute, and populate a restorable ledger @extended", { timeout: 120_000 }, async (t) => {
+test("four authenticated players keep prior bids, recover seats, substitute, and populate a restorable ledger @extended", { timeout: 120_000 }, async (t) => {
   const worker = await localWorker();
   t.after(() => worker.dispose());
   await worker.start();
@@ -378,11 +405,13 @@ test("four authenticated players rebid the same cards, recover seats, substitute
   assert.equal((await game.request(`${game.path}/export`, { player: visitor })).status, 403);
   assert.equal((await game.command(game.players.find((player) => player.view.seat !== host.view.turn),
     "bid", { value: 3 })).status, 409);
-  await game.bidAll(game.players, [2, 2, 2, 2]);
-  await waitFor(() => game.players.every((player) => player.view.attempts === 2));
-  assert.deepEqual(game.players.map((player) => player.view.hand), original);
-  assert.deepEqual(host.view.seats.map((seat) => seat.bid), [null, null, null, null]);
-  await game.bidAll(game.players, [3, 3, 2, 2]);
+  await game.bidAll(game.players, [2, 2, 2]);
+  await waitFor(() => game.players.every(player => player.view.minimumCall === 3));
+  const lastBidder = game.players.find(player => player.view.seat === host.view.turn);
+  assert.equal((await game.command(lastBidder, "bid", { value: 2 })).status, 400);
+  assert.deepEqual(game.players.map(player => player.view.hand), original);
+  assert.deepEqual(host.view.seats.map(seat => seat.bid).sort(), [2, 2, 2, null]);
+  await game.bidAll(game.players, [4]);
   assert.equal(host.view.phase, "playing");
 
   cory.socket.close();

@@ -143,9 +143,10 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
       await table(page).getByRole("button", { name: `Bid ${value}`, exact: true }).tap();
       await expect(table(page).getByText("Your turn to bid")).toHaveCount(0);
     }
-    for (let index = 0; index < 4; index++) await bid(2);
-    await expect(host.getByText("Bids totaled 8", { exact: false })).toBeVisible();
-    await expect.poll(() => retries).toBe(1);
+    for (let index = 0; index < 3; index++) await bid(2);
+    const lastBidder = table(await actingPlayer("Your turn to bid"));
+    for (const value of [1, 2]) await expect(lastBidder.getByRole("button", { name: `Bid ${value}`, exact: true })).toBeDisabled();
+    await expect(lastBidder.getByRole("button", { name: "Bid 3", exact: true })).toBeEnabled();
     expect(await Promise.all(pages.map(labels))).toEqual(original);
 
     await third.close();
@@ -163,7 +164,8 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     await contexts[3].setOffline(false);
     await expect(table(first).locator('.match-seat[data-online="false"]')).toHaveCount(0, { timeout: 10_000 });
 
-    for (const value of [3, 3, 2, 2]) await bid(value);
+    await bid(4);
+    await expect.poll(() => retries).toBe(1);
     const lead = await actingPlayer("Your turn to play");
     await lead.getByRole("button", { name: "Card counter", exact: true }).tap();
     const counter = lead.getByRole("dialog", { name: "Card counter" });

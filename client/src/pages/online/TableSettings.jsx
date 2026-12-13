@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import {
-  CURRENCIES, DEFAULT_CURRENCY, DEFAULT_MINIMUM_BID, PACE_OPTIONS, PAYOUT_OPTIONS, payoutAmounts,
+  CURRENCIES, DEFAULT_CURRENCY, DEFAULT_MINIMUM_BID, onlineMinimum, PACE_OPTIONS, PAYOUT_OPTIONS, payoutAmounts,
 } from "../../../../server/src/services/tableSettings.js";
 import { payoutLabel } from "./readTableSettings.js";
 
@@ -63,7 +63,8 @@ export function SettingsFields({ settings = {}, online = true, currencyLocked = 
           <label>Seconds to play<input name="playSeconds" type="number" inputMode="numeric"
             value={playSeconds} onChange={(event) => setPlay(event.target.value)} required min={0} max={120} /></label></>}
           <label>Minimum total bid<input name="minimumBid" type="number" inputMode="numeric"
-            defaultValue={settings.minimumBid ?? DEFAULT_MINIMUM_BID} min={4} max={13} required /></label>
+            defaultValue={online ? onlineMinimum(settings.minimumBid) : settings.minimumBid ?? DEFAULT_MINIMUM_BID}
+            min={online ? DEFAULT_MINIMUM_BID : 4} max={13} required /></label>
         </div>
         {online && <div className="setting-fields">
           <input type="hidden" name="showBacks" value={String(settings.showBacks ?? true)} />
@@ -88,7 +89,7 @@ export function RulesSummary({ settings }) {
   return (
     <dl className="online-rules">
       <div><dt>Pace</dt><dd>{pace} · {duration(settings.bidSeconds)} bid / {duration(settings.playSeconds)} play</dd></div>
-      <div><dt>Minimum bid</dt><dd>{settings.minimumBid} combined</dd></div>
+      <div><dt>Minimum bid</dt><dd>{onlineMinimum(settings.minimumBid)} combined</dd></div>
       <div><dt>Payouts</dt><dd>{payoutLabel(settings)}</dd></div>
       <div><dt>Card counter</dt><dd>{settings.cardCounter ? "On" : "Off"}</dd></div>
     </dl>

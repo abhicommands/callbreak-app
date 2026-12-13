@@ -210,11 +210,12 @@ body:has(.online-in-game[data-live]) .app-bar { display: none; }
   color: #ffe4aa; box-shadow: 0 2px #040e1a; text-shadow: none;
 }
 @container (max-height: 210px) {
-  .online-page .match-bids > div:has(:nth-child(9)) { gap: 3px; }
-  .online-page .match-bids:has(:nth-child(9)) { width: min(47cqw,202px); }
-  .online-page .match-bids:has(:nth-child(9)) button { font-size: 16px; min-height: clamp(28px,calc((100cqh - 98px) / 3),36px); }
+  .online-page .match-bids > div:has(:nth-child(7)) { gap: 3px; }
+  .online-page .match-bids:has(:nth-child(7)) { width: min(47cqw,202px); }
+  .online-page .match-bids:has(:nth-child(7)) button { font-size: 16px; min-height: clamp(28px,calc((100cqh - 98px) / 3),36px); }
 }
-.online-page .match-bids button:active { translate: 0 2px; }
+.online-page .match-bids button:disabled { opacity: .35; cursor: default; }
+.online-page .match-bids button:enabled:active { translate: 0 2px; }
 
 @media (max-width: 350px) {
   .practice { display: none; }

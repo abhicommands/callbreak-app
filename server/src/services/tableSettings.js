@@ -25,6 +25,17 @@ export function payoutAmounts({ weights, stake = 1 }) {
   return weights.map(weight => balanceFromUnits(Math.round(weight * 1000) * fixedStake));
 }
 
+// Older tables and in-person ledgers can have a lower saved minimum.
+export function onlineMinimum(configured = DEFAULT_MINIMUM_BID) {
+  return Math.max(DEFAULT_MINIMUM_BID, configured);
+}
+
+export function minimumCall(bids, configured) {
+  if (bids.filter(bid => bid == null).length !== 1) return 1;
+  const total = bids.reduce((sum, bid) => sum + (bid ?? 0), 0);
+  return Math.max(1, onlineMinimum(configured) - total);
+}
+
 export function validMinimumBid(value) {
   return Number.isInteger(value) && value >= 4 && value <= 13;
 }

@@ -1,4 +1,5 @@
 import { awardsNine, HIGH_BID_MINIMUM } from "./gameService.js";
+import { minimumCall, onlineMinimum } from "./tableSettings.js";
 import { legalCards, nextSeat } from "./callbreakCards.js";
 import { estimate, seats, worlds } from "./botInference.js";
 import { endgame, evaluate, outcome, policy, publicState, rollout } from "./botSearch.js";
@@ -17,17 +18,17 @@ function choose(options, samples, explain) {
 }
 
 export function decideBid(view) {
-  const { seat, hand, minimumBid, attempts, bids, round } = view;
+  const { seat, hand, bids, round } = view;
+  const minimumBid = onlineMinimum(view.minimumBid);
   const opponents = bids.reduce((n, b, i) => n + (i === seat ? 0 : b ?? 0), 0);
-  const uncalled = bids.filter(bid => bid == null).length;
-  const required = minimumBid - opponents;
-  const last = uncalled === 1;
+  const forced = minimumCall(bids, minimumBid);
+  const last = bids.filter(bid => bid == null).length === 1;
   const high = Math.max(0, ...bids);
   const first = nextSeat(view.dealer);
   // Emergency deployment fallback. Existing games retain their recorded
   // payout mode and new practice games use the same legal short policy.
   if (view.fastPolicy) {
-    const target = Math.max(last ? required : 1, clamp(1, Math.round(estimate(hand) - .55), 7));
+    const target = Math.max(forced, clamp(1, Math.round(estimate(hand) - .55), 7));
     return { value: clamp(1, target, 13), samples: 0, reason: "Estimated suit strength and allowed for the minimum bid." };
   }
   const initial = publicState(view);
@@ -44,12 +45,8 @@ export function decideBid(view) {
     return { wins, solo, targets, weight: world.weight / weight };
   });
   const options = [];
-  const minRaise = attempts > 1 ? clamp(1, Math.ceil(required / uncalled), 7) : 1;
-  const needed = Math.max(1, required - uncalled + 1);
-  const forced = attempts > 2 ? needed : minRaise;
-  for (let bid = Math.min(forced, 13); bid <= 13; bid++) {
+  for (let bid = forced; bid <= 13; bid++) {
     const highCall = bid >= HIGH_BID_MINIMUM;
-    if (last && bid < required && attempts > 1) continue;
     if (highCall && view.weights.every(weight => weight === 0) && bid !== forced) continue;
     if (highCall && (bid <= high || (bid > 8 && bid !== 10 && bid !== high + 1 && bid !== forced))) continue;
     const entry = { value: bid, utility: 0, made: 0, award: 0, highCall };
@@ -60,12 +57,11 @@ export function decideBid(view) {
       if (highCall) {
         if (solo >= bid) entry.made += w;
       } else {
-        // A later dealer can deliberately raise a weak call to collect a
-        // guaranteed nine. Account for that gift before bidding too little.
-        const freeRaise = !last && bids[view.dealer] == null && total < 9 && awardsNine(round, 9, minimumBid);
-        const projected = freeRaise ? targets.slice() : targets;
-        if (freeRaise) projected[view.dealer] += 9 - total;
-        const award = freeRaise || awardsNine(round, total, minimumBid);
+        // The dealer must cover any shortfall, even with a weak hand.
+        const shortfall = !last && total < minimumBid ? minimumBid - total : 0;
+        const projected = shortfall ? targets.slice() : targets;
+        if (shortfall) projected[view.dealer] += shortfall;
+        const award = awardsNine(round, total + shortfall, minimumBid);
         if (award) entry.award += w;
         if (award || wins[seat] >= bid) entry.made += w;
         entry.utility += w * evaluate(view, projected, wins, award)[seat];
@@ -79,19 +75,12 @@ export function decideBid(view) {
       entry.utility = (2 * chance - 1) * factor * 12 - 1.2;
       if (chance < .64 && bid !== forced) continue;
     } else {
-      if (last && bid < required) {
-        // Rebid the same hand on the first attempt rather than knowingly
-        // accepting a large miss just to clear the minimum.
-        entry.utility += (round === 5 ? .6 : -.5) - .4 * Math.max(0, bid - potential);
-      }
-      // A small bid can force a gift to a rival. Credit a guaranteed
-      // auto-award directly, but don't confuse a rebid with free points.
       entry.utility -= (1 - entry.award) * .15 * Math.max(0, bid - potential);
     }
     options.push(entry);
   }
   if (!options.length || !deals.length) {
-    return { value: clamp(1, needed, 13), samples: 0, reason: "Raised the call to meet the combined minimum." };
+    return { value: forced, samples: 0, reason: "Raised the call to meet the combined minimum." };
   }
   // With another high caller, regular bids carry no score. Do not fight
   // them with a more expensive call unless its side-game EV is favorable.
@@ -103,12 +92,13 @@ export function decideBid(view) {
     if (last && awardsNine(round, opponents + best.value, minimumBid)) {
       return "A total of 9 locks in the auto-award of " + (best.value + .1) + " points without risking a missed call.";
     }
+    if (forced > 1 && best.value === forced) return "Needed at least " + forced + " to reach the table minimum of " + minimumBid + ".";
     if (best.highCall) return "Projected " + percent(best.made) + " to make the side call when leading. " +
       (best.value >= 10 ? "The double pool justified the risk." : "The regular deal will be replayed.");
     if (high >= HIGH_BID_MINIMUM) return "An earlier high call takes priority. Raising it was not worth the side-game risk.";
-    if (last && best.value < required) return "A higher call risked a miss. Bid again with the same hand below the table minimum.";
+
     return "Projected " + percent(best.made) + " to make " + best.value + ". " +
-      (attempts > 1 ? "Allowed for the minimum on this rebid." : round === 5 ?
+      (round === 5 ?
         "Compared the final rankings and payout risk." : "Balanced the points gained against the penalty for missing.");
   });
 }

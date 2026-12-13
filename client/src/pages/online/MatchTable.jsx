@@ -196,18 +196,18 @@ function TrickSweep({ trick, winnerPosition, winnerName, position, serverOffset,
   );
 }
 
-function BidPicker({ ready, command }) {
+function BidPicker({ ready, command, minimum = 1 }) {
   const [more, setMore] = useState(false);
-  const bids = more ? [6, 7, 8, 9, 10, 11, 12, 13] : [1, 2, 3, 4, 5];
+  const bids = more || minimum > 5 ? [6, 7, 8, 9, 10, 11, 12, 13] : [1, 2, 3, 4, 5];
   return (
     <section className="match-bids" aria-label="Bid">
       <div>
         {bids.map((bid) => (
-          <button type="button" key={bid} disabled={!ready} aria-label={`Bid ${bid}`}
+          <button type="button" key={bid} disabled={!ready || bid < minimum} aria-label={`Bid ${bid}`}
             onClick={() => command("bid", { value: bid })}>{bid}</button>
         ))}
-        <button type="button" className="bid-more" aria-label={more ? "Lower bids" : "More bids"}
-          onClick={() => setMore(!more)}>{more ? "‹" : "…"}</button>
+        {minimum <= 5 && <button type="button" className="bid-more" aria-label={more ? "Lower bids" : "More bids"}
+          onClick={() => setMore(!more)}>{more ? "‹" : "…"}</button>}
       </div>
     </section>
   );
@@ -281,7 +281,7 @@ export default function MatchTable({ view, board, openMenu, ready, connected, co
   }
   const snapshot = view.scores;
   const felt = useRef(null);
-  const { seat, turn, phase, spectating, legal, round, trick, lastTrick, seats, previousBidTotal,
+  const { seat, turn, phase, spectating, legal, round, trick, lastTrick, seats,
     penultimate, lastWinnerId, side } = view;
   const shared = spectating && view.watch?.status === "approved" && connected ? view.sharedHand : null;
   const hand = spectating ? shared ?? EMPTY_HAND : view.hand;
@@ -374,11 +374,8 @@ export default function MatchTable({ view, board, openMenu, ready, connected, co
                 dealer={index === view.dealer} turn={active && index === turn} clock={view.clock}
                 serverOffset={offset} active={active || revealing} lastWon={Boolean(!revealing && player && lastWinnerId === player.id)} />
             ))}
-            {phase === "bidding" && yourTurn && <BidPicker ready={canAct} command={command} />}
+            {phase === "bidding" && yourTurn && <BidPicker ready={canAct} command={command} minimum={view.minimumCall} />}
           </div>
-          {(active && phase === "bidding" && previousBidTotal !== null) && (
-            <p className="match-notice">Bids totaled {previousBidTotal}. Bid again with the same cards.</p>
-          )}
           {view.autoNotice && <p className="match-notice" role="status">Your last automatic {view.autoNotice.action === "bid"
             ? `bid was ${view.autoNotice.value}` : `card was ${view.autoNotice.value.slice(1)}${SUITS[view.autoNotice.value[0]][0]}`}.</p>}
         </section>

@@ -1,7 +1,7 @@
 import { dealHands, FINAL_TRICK_MS, legalCards, nextSeat, randomIndex, shuffled, TRICK_SWEEP_MS,
   winningPlay } from "../server/src/services/callbreakCards.js";
 import { awardsNine, highBidResult, highBidSeatIndices, highestBidder } from "../server/src/services/gameService.js";
-import { DEFAULT_BOT_DELAY, DEFAULT_MINIMUM_BID, REACTIONS, tableSettings } from "../server/src/services/tableSettings.js";
+import { DEFAULT_BOT_DELAY, minimumCall, onlineMinimum, REACTIONS, tableSettings } from "../server/src/services/tableSettings.js";
 import { decideBid, decidePlay } from "../server/src/services/tableBots.js";
 import { HttpError, assert } from "../server/src/utils/errors.js";
 import { asObject, backupVerifier, bearer, credential, digest, json, matches, readJson, type Payload } from "./protocol";
@@ -38,7 +38,6 @@ type Deal = {
   taken?: CompletedTrick[];
   tricks?: LoggedTrick[];
   side?: { bidder: number; bid: number; outcome: "WIN" | "LOSS" | null };
-  attempts: number; previousBidTotal: number | null;
   clock?: Clock | null;
   lastAuto?: { seat: number; action: "bid" | "play"; value: number | string } | null;
   bidders?: (Identity | null)[];
@@ -98,8 +97,11 @@ const identity = ({ id, name, bot }: Identity): Identity => ({ id, name, ...(bot
 const botTurn = (room: Room) => room.phase !== "ended" && room.deal && room.seats[room.deal.turn]?.bot;
 const grace = (room: Room) => botTurn(room) ? 0 : DELIVERY_GRACE_MS;
 const seatsReserved = (room: Active) => room.seats.every((player) => player?.token && !player.left);
-const rulesFor = (input: unknown) => tableSettings(input === undefined ? undefined :
-  asObject(input, ["bidSeconds", "playSeconds", "weights", "stake", "currency", "minimumBid", "showBacks", "cardCounter", "botDelayMs"]));
+const rulesFor = (input: unknown) => {
+  const settings = tableSettings(input === undefined ? undefined :
+    asObject(input, ["bidSeconds", "playSeconds", "weights", "stake", "currency", "minimumBid", "showBacks", "cardCounter", "botDelayMs"]));
+  return { ...settings, minimumBid: onlineMinimum(settings.minimumBid) };
+};
 const turnClock = (room?: Room) => room && room.phase !== "ended" && midDeal(room) ? room.deal?.clock : null;
 const turnVersion = (room: Active) => room.turnVersion ?? room.revision;
 const captain = (room: Room) => room.captain ?? room.host;
@@ -411,7 +413,7 @@ export class OnlineTable {
       turn: deal?.turn, trick: participant ? deal?.trick ?? [] : [], lastTrick: revealed, lastWinnerId: last?.winnerId,
       penultimate: revealed?.automatic && deal?.penultimate &&
         now < deal.penultimate.completedAt + TRICK_SWEEP_MS ? deal.penultimate : undefined,
-      attempts: deal?.attempts, previousBidTotal: deal?.previousBidTotal,
+      minimumCall: room.phase === "bidding" && deal ? minimumCall(deal.bids, room.settings?.minimumBid) : undefined,
       clock: botTurn(room) ? null : turnClock(room), lastAuto: deal?.lastAuto?.action === "play" && seat !== deal.lastAuto.seat
         ? { action: "play", seat: deal.lastAuto.seat } : deal?.lastAuto,
       hand: seat >= 0 && !room.seats[seat]?.left ? deal?.hands[seat] ?? [] : [],
@@ -622,7 +624,7 @@ export class OnlineTable {
     const view = {
       fastPolicy: this.ledger.practiceBots(),
       seat, hand: deal.hands[seat].slice(), trick: deal.trick, tricks: deal.tricks ?? [], wins: deal.wins,
-      dealer: room.dealer, round: room.round, attempts: deal.attempts, minimumBid: settings.minimumBid,
+      dealer: room.dealer, round: room.round, minimumBid: onlineMinimum(settings.minimumBid),
       bids: deal.bids.map((bid, i) => deal.side && deal.side.bidder !== i ? null : bid),
       weights: settings.weights, stake: settings.stake, side: deal.side, habits, previousPoints,
       totals: previousPoints.map(scores => scores.reduce((sum, p) => sum + p, 0)),
@@ -654,7 +656,7 @@ export class OnlineTable {
         const bot = room.seats[seat]!.bot;
         const decision = bot ? this.botMove(room, deal, seat) : null;
         if (room.phase === "bidding") {
-          const value = decision ? Number(decision.value) : 1 + randomIndex(4);
+          const value = decision ? Number(decision.value) : Math.max(minimumCall(deal.bids, room.settings?.minimumBid), 1 + randomIndex(4));
           ledgerChanged = this.bid(room, deal, seat, value, room.seriesId, at);
           deal.lastAuto = { seat, action: "bid", value };
         } else {
@@ -700,7 +702,7 @@ export class OnlineTable {
     const first = nextSeat(room.dealer);
     room.phase = "bidding";
     room.deal = { hands: dealHands(), bids: [null, null, null, null], wins: [0, 0, 0, 0],
-      turn: first, trick: [], tricks: [], lastTrick: null, attempts: 1, previousBidTotal: null };
+      turn: first, trick: [], tricks: [], lastTrick: null };
     beginSharing(room);
   }
 
@@ -708,21 +710,16 @@ export class OnlineTable {
     assert(room.phase === "bidding", 409, "Bidding is closed.");
     assert(typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 13,
       400, "Bid from 1 to 13 tricks.");
+    const minimum = onlineMinimum(room.settings?.minimumBid);
+    const required = minimumCall(deal.bids, minimum);
+    assert((value as number) >= required, 400, `Bid at least ${required} to reach a total of ${minimum}.`);
     deal.bidders ??= [null, null, null, null];
     deal.bidders[seat] = identity(room.seats[seat]!);
     deal.bids[seat] = value as number;
     deal.turn = nextSeat(seat);
     if (deal.bids.includes(null)) return false;
     const total = deal.bids.reduce<number>((sum, bid) => sum + (bid ?? 0), 0);
-    if (total < (room.settings?.minimumBid ?? DEFAULT_MINIMUM_BID)) {
-      deal.previousBidTotal = total;
-      deal.attempts++;
-      deal.bids.fill(null);
-      deal.bidders.fill(null);
-      delete deal.botDecisions;
-      return false;
-    }
-    if (awardsNine(room.round, total, room.settings?.minimumBid ?? DEFAULT_MINIMUM_BID)) {
+    if (awardsNine(room.round, total, minimum)) {
       this.ledger.write(seriesId, "award-online-round", {
         round: room.round, ...this.ledgerBids(room, deal), botDecisions: deal.botDecisions,
       }, at);
