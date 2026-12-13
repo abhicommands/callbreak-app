@@ -42,7 +42,7 @@ To check the two bundles locally, run `npm run deploy:check -- --env ""` and `np
 
 ### One-time production reset
 
-Production uses the SQLite-backed `GroupLedger` namespace starting with `v8-group-ledger`. The previous `TableLedger` namespace is unbound for the reset. Keep historical migration tags in place. Future releases preserve current data. The separate `--env preview` Worker continues using its original `Ledger` namespace. Cloudflare branch previews have isolated storage.
+Production uses the SQLite-backed `GroupLedger` namespace starting with `v8-group-ledger`. After the switch, `v9-retire-table-ledger` deletes the previous `TableLedger` namespace with its tables, ledgers and sessions. Keep historical migration tags in place. Future releases preserve current data. The separate `--env preview` Worker continues using its original `Ledger` namespace. Cloudflare branch previews have isolated storage.
 
 ## One link for the group
 

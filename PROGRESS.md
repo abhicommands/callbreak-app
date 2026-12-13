@@ -4,7 +4,7 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 ## Integrated milestones
 
-- The requested reset uses `v8-group-ledger` to start fresh production storage. Keep the separate preview Worker on its original binding.
+- Production switched to fresh `GroupLedger` storage in `v8-group-ledger`. Live assets matched the local build and the old test lobby went from HTTP 200 to 404. The subsequent `v9-retire-table-ledger` migration deletes only the unbound `TableLedger` namespace. The separate preview Worker keeps its original binding.
 - Extra players spectate. The Worker shares only public plays plus one hand by consent, with one choice per game. Hosts can seat a viewer, move a player, transfer hosting, kick or ban. The four-seat lock removes spectators and blocks other sessions without restricting ledger reads.
 - Table and ledger joins reject active duplicate names and protect the original browser for one minute after disconnect detection. A ledger supports one in-person or online game at a time.
 - The live scorecard includes **Go to ledger**. Ledger links keep an active game in its tab. Players can send a reaction to their own seat or another player.
