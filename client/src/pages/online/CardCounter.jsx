@@ -1,4 +1,5 @@
 import React, { useRef } from "react";
+import touchButtonRef from "./touchButtonRef.js";
 
 const suits = { S: "♠", H: "♥", C: "♣", D: "♦" };
 const ranks = ["A", "K", "Q", "J", "10", "9", "8", "7", "6", "5", "4", "3", "2"];
@@ -7,7 +8,7 @@ export default function CardCounter({ played }) {
   const dialog = useRef(null);
   const used = new Set(played);
   return <>
-    <button className="table-icon counter-toggle" aria-label="Card counter" onClick={() => dialog.current.showModal()}>
+    <button ref={touchButtonRef} className="table-icon counter-toggle" aria-label="Card counter" onClick={() => dialog.current.showModal()}>
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <rect x="8" y="4" width="13" height="17" rx="2" />
         <path d="M5 18 1.7 5.7a2 2 0 0 1 1.4-2.4L10 1.5M11.5 12.5l3-4 3 4-3 4Z" />

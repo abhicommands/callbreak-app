@@ -96,6 +96,30 @@ test("practice fits small screens, keeps personal preferences and supports singl
     await expect(legal).toBeVisible();
     await save("lead");
     const touch = browser.browserType().name() === "chromium" ? await page.context().newCDPSession(page) : null;
+    async function expectHandAfterPlay(count) {
+      await expect(hand).toHaveCount(count);
+      await expect(page.locator(".playing-card-drag")).toHaveCount(0);
+      // Check the final layout as well as the number of cards. Rotating while
+      // the hand is closing its gaps changes the touch coordinates mid-frame.
+      await page.locator(".match-cards").evaluate(row => Promise.all(row.getAnimations({ subtree: true })
+        .map(animation => animation.finished.catch(() => {}))));
+      expect(await hand.evaluateAll(cards => cards.every(card => {
+        const rect = card.getBoundingClientRect();
+        return rect.left >= -1 && rect.top >= -1 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1;
+      }))).toBe(true);
+    }
+    async function tapAfterSwipe(name, target) {
+      const events = await button(name).evaluateHandle(control => {
+        const seen = [];
+        for (const type of ["pointerdown", "pointerup", "pointercancel", "touchend", "click"]) {
+          control.addEventListener(type, () => seen.push(type), { once: true, passive: true });
+        }
+        return seen;
+      });
+      await button(name).tap();
+      await expect(target, `${name} should activate after a swipe. Received ${await events.jsonValue()}`).toBeVisible();
+      await events.dispose();
+    }
     async function swipe(dx, dy, cancel = false) {
       const target = page.locator(".match-hand button.playing-card:enabled").last();
       await expect(target).toBeVisible({ timeout: 8000 });
@@ -120,25 +144,17 @@ test("practice fits small screens, keeps personal preferences and supports singl
     await swipe(-36, 0);
     await expect(hand).toHaveCount(13);
     await swipe(0, -36);
-    await expect(hand).toHaveCount(12);
+    await expectHandAfterPlay(12);
     await page.setViewportSize({ width: 844, height: 390 });
-    await button("Full screen").tap();
+    await expect.poll(() => page.locator(".online-in-game").evaluate(root =>
+      [root.clientWidth, root.clientHeight])).toEqual([844, 390]);
+    await tapAfterSwipe("Full screen", button("Exit full screen"));
     await expect(button("Exit full screen")).toHaveAttribute("aria-pressed", "true");
     await expect(legal).toBeVisible({ timeout: 8000 });
     await save("expanded");
     await swipe(-36, 0);
-    await expect(hand).toHaveCount(11);
-    await expect(page.locator(".playing-card-drag")).toHaveCount(0);
-    const inputEvents = await button("Scores").evaluateHandle(button => {
-      const events = [];
-      for (const type of ["pointerdown", "pointerup", "pointercancel", "touchend", "click"]) {
-        button.addEventListener(type, () => events.push(type), { once: true, passive: true });
-      }
-      return events;
-    });
-    await button("Scores").tap();
-    await expect(board, `Scores should open after a swipe. Input received: ${await inputEvents.jsonValue()}`).toBeVisible();
-    await inputEvents.dispose();
+    await expectHandAfterPlay(11);
+    await tapAfterSwipe("Scores", board);
     await expect(scorecard.locator("tbody tr").first().locator("td")).toHaveCount(4);
     await expect(scorecard.locator("tbody tr").first().locator("td").first()).not.toBeEmpty();
     await save("landscape-scores");
@@ -150,7 +166,10 @@ test("practice fits small screens, keeps personal preferences and supports singl
     await button("Scores").tap();
     await expect(board).toBeVisible();
     await button("Close scores").tap();
+    await button("Exit full screen").evaluate(element => element.addEventListener("touchend",
+      event => event.preventDefault(), { once: true, passive: false }));
     await button("Exit full screen").tap();
+    await expect(button("Full screen")).toHaveAttribute("aria-pressed", "false");
     await page.setViewportSize({ width: 390, height: 730 });
     for (let turn = 2; turn < 12; turn++) {
       await expect(legal).toBeVisible({ timeout: 8000 });

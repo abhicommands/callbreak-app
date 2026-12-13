@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ledgerPath, randomHex, request } from "../../api.js";
 import useExpandedTable from "./useExpandedTable.js";
+import touchButtonRef from "./touchButtonRef.js";
 import { unlockAudio } from "./tableAudio.js";
 import CardCounter from "./CardCounter.jsx";
 import MatchTable from "./MatchTable.jsx";
@@ -264,7 +265,7 @@ function Room({ tableId }) {
     <main ref={roomRef} onPointerDownCapture={unlockAudio} onClickCapture={unlockAudio} onKeyDownCapture={unlockAudio} data-live={live || undefined} data-expanded={fullscreen || undefined} className={`online-page table-room${inGame ? " online-in-game" : ""}`}>
       <header className="online-header">
         {!inGame && <Link to="/play">Online Callbreak</Link>}
-        {inGame && <button className="table-icon menu-toggle" aria-label="Table controls"
+        {inGame && <button ref={touchButtonRef} className="table-icon menu-toggle" aria-label="Table controls"
           onClick={() => menu.current.showModal()}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 6h4m5 0h9M3 12h10m5 0h3M3 18h4m5 0h9" />
@@ -276,13 +277,13 @@ function Room({ tableId }) {
         {inGame && <h1>{view.name}</h1>}
         {live && board && <Leaderboard view={view} board={board} />}
         {live && view.playedCards && <CardCounter played={view.playedCards} />}
-        {live && !revealing && view.host && <button className="table-icon" disabled={!ready}
+        {live && !revealing && view.host && <button ref={touchButtonRef} className="table-icon" disabled={!ready}
           aria-label={view.sleeping ? "Resume table" : view.pausedBy ? "Resume game" : "Pause game"}
           onClick={() => command(view.sleeping || view.pausedBy ? "resume" : "pause")}>
           <svg viewBox="0 0 24 24" aria-hidden="true">{view.pausedBy || view.sleeping ?
             <path d="M6 4 20 12 6 20Z" fill="currentColor"/> : <path d="M8 5v14M16 5v14" strokeWidth="4" />}</svg>
         </button>}
-        {(live || fullscreen) && <button className="table-icon expand-table" aria-pressed={fullscreen}
+        {(live || fullscreen) && <button ref={touchButtonRef} className="table-icon expand-table" aria-pressed={fullscreen}
           aria-label={fullscreen ? "Exit full screen" : "Full screen"} onClick={toggleFullscreen}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d={fullscreen ?
             "M3 8h5V3M16 3v5h5M3 16h5v5M16 21v-5h5" : "M3 9V3h6M15 3h6v6M3 15v6h6M15 21h6v-6"} /></svg>

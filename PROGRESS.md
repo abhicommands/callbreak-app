@@ -4,7 +4,7 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 ## Integrated milestones
 
-- Production moved to `CallbreakLedger` with `v2-clean-start`. Live assets matched the tested build, the smoke test passed and an old test lobby changed from HTTP 200 to 404. The separate `v3-retire-ledger` migration removes only the unbound `Ledger` class. The named preview Worker retains its original binding.
+- Production moved to `CallbreakLedger` with `v2-clean-start`. Live assets matched the tested build, the smoke test passed and an old test lobby changed from HTTP 200 to 404. Cloudflare then deployed `v3-retire-ledger` to delete only the unbound `Ledger` class. Both migrations are complete. The named preview Worker retains its original binding.
 - All new games in either mode share the same group link, identities, history, balances and receipts. Use an exact registered name to move a seat, including the owner, to a different device. Anyone with the link can do this. Keep the link private. Hosts and editors can copy the invite or export a ledger without managing codes.
 - Scores, results and history use one notebook with player columns, score rows and totals. A high call has its own row and game log. The Worker advances 12 seconds after the final trick or the host can deal immediately. It waits for vacant seats or an empty table.
 - New ledgers use direct payout amounts (default USD 5/10/15) and retain the selected currency across modes. Practice leaves balances alone. Payouts are in Balances. Legacy backups preserve their effective rates.
@@ -18,4 +18,4 @@ Browser coverage uses Chromium and WebKit emulation. Physical iOS and Android de
 
 The checks include live leaderboard totals, 8 and 10 bid payout isolation, exact-name migration to a fresh device, an automatic deal, short landscape screens, canceled gestures, private hand filtering, counter resets and personal settings. Browser cases run serially to keep the four-seat sessions isolated.
 
-For the clean-start release, lint and type checks, 38 domain and Worker tests, 18 mobile browser tests, the dependency audit and both Wrangler dry runs passed locally. The Chromium practice flow passed three further runs. Card audio and muting worked in both browser profiles. Ten viewport sizes per engine were checked for clipped controls and bidding overlap.
+For the clean-start release, lint and type checks, 38 domain and Worker tests, 18 mobile browser tests, the dependency audit and both Wrangler dry runs passed locally. Card audio and muting worked in both browser profiles. Ten viewport sizes per engine were checked for clipped controls and bidding overlap. The touch regression covers fullscreen and Scores after swipes and rotation, including taps with no follow-up click. Chromium opened both controls at normal speed and under 3× and 6× CPU throttling.

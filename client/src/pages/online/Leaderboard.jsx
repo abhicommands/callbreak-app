@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from "react";
+import React, { useRef } from "react";
 import Scorecard, { CallScorecard } from "../game/components/Scorecard.jsx";
+import touchButtonRef from "./touchButtonRef.js";
 
 export function ScoreTable({ view, board }) {
   if (view.side) return <CallScorecard players={[...board.rows].sort((a, b) => a.seat - b.seat)}
@@ -9,25 +10,8 @@ export function ScoreTable({ view, board }) {
 
 export default function Leaderboard({ view, board }) {
   const dialog = useRef(null);
-  const trigger = useRef(null);
-
-  useEffect(() => {
-    const button = trigger.current;
-    function openOnTouch(event) {
-      // After a swipe the browser can omit the compatibility click. Handle a
-      // completed tap here and suppress the second click on the new backdrop.
-      if (event.touches.length || event.changedTouches.length !== 1) return;
-      const { clientX, clientY } = event.changedTouches[0];
-      if (!button.contains(document.elementFromPoint(clientX, clientY))) return;
-      event.preventDefault();
-      dialog.current.showModal();
-    }
-    button.addEventListener("touchend", openOnTouch, { passive: false });
-    return () => button.removeEventListener("touchend", openOnTouch);
-  }, []);
-
   return <>
-    <button ref={trigger} type="button" className="scores-button" aria-label="Scores" aria-haspopup="dialog"
+    <button ref={touchButtonRef} type="button" className="scores-button" aria-label="Scores" aria-haspopup="dialog"
       onClick={() => dialog.current.showModal()}>
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
         <path d="M6 4h12v4c0 5-2.8 8-6 8s-6-3-6-8ZM6 6H2c0 4 1 6 6 7m10-7h4c0 4-1 6-6 7m-4 3v4m-5 1h10" />
