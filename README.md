@@ -42,7 +42,7 @@ To check the two bundles locally, run `npm run deploy:check -- --env ""` and `np
 
 ### One-time production reset
 
-Production uses the fresh SQLite-backed `GameLedger` namespace starting with `v4-new-games`. Old links, stored games and sessions belong to the previous `CallbreakLedger` namespace. Keep the historical migration tags in place. The separate `--env preview` Worker continues using its original `Ledger` namespace. Cloudflare branch previews have isolated storage.
+Production uses the SQLite-backed `GameLedger` namespace starting with `v4-new-games`. After the switch, `v5-retire-callbreak-ledger` deletes the previous `CallbreakLedger` namespace including all old games, balances, receipts and sessions. Keep the historical migration tags in place. Later releases preserve current data. The separate `--env preview` Worker continues using its original `Ledger` namespace. Cloudflare branch previews have isolated storage.
 
 ## One link for the group
 
