@@ -4,7 +4,8 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 ## Integrated milestones
 
-- Production moved to `GameLedger` with `v4-new-games`. Live asset hashes matched the tested build, and the old verification lobby changed from HTTP 200 to 404. The following `v5-retire-callbreak-ledger` migration deletes the unbound `CallbreakLedger` namespace. The named preview Worker retains its original binding.
+- The `v6-table-ledger` migration routes production to fresh `TableLedger` storage. The separate preview Worker retains its original binding.
+- The live scorecard includes **Go to ledger**. Ledger links keep an active game in its tab. Players can send a reaction to their own seat or another player.
 - Regular scorecards use the opening bidding order and signed scores. The next game advances by one seat. High calls have separate caller-first scorecards and leave the regular rotation intact. Each recorded online game has an analytics JSON download.
 - Portrait play uses a single row of suit-colored ranks with raised playable cards. The table includes new practice portraits, card art and a separate landscape hand.
 - All new games in either mode share the same group link, identities, history, balances and receipts. Use an exact registered name to move a seat, including the owner, to a different device. Anyone with the link can do this. Keep the link private. Hosts and editors can copy the invite or export a ledger without managing codes.
@@ -20,4 +21,4 @@ Browser coverage uses Chromium and WebKit emulation. Physical iOS and Android de
 
 The checks include live leaderboard totals, 8 and 10 bid payout isolation, exact-name migration to a fresh device, an automatic deal, short landscape screens, canceled gestures, private hand filtering, counter resets and personal settings. Browser cases run serially to keep the four-seat sessions isolated.
 
-The current release passed lint, TypeScript, 34 quick tests and both Wrangler dry runs. Targeted Android Chromium and iPhone WebKit checks covered the one-row hand, taps, swipes, viewport changes and mobile ledger. Android Chromium also covered the multi-game flow and downloads.
+The rotation release passed lint, TypeScript, 34 quick tests and both Wrangler dry runs. Targeted Android Chromium and iPhone WebKit checks covered the one-row hand, taps, swipes, viewport changes and mobile ledger. Android Chromium also covered the multi-game flow and downloads.

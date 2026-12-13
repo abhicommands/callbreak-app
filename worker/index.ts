@@ -17,7 +17,7 @@ import {
 import { OnlineTable, TABLE_KEY, TABLE_ROUTE } from "./onlineTable";
 
 interface Env {
-  LEDGER: DurableObjectNamespace<GameLedger>;
+  LEDGER: DurableObjectNamespace<TableLedger>;
   LEDGER_IDLE_SECONDS?: string;
 }
 
@@ -44,7 +44,7 @@ function parseGame(data: string): Game {
   return JSON.parse(data);
 }
 
-export class GameLedger extends DurableObject<Env> {
+export class TableLedger extends DurableObject<Env> {
   private table: OnlineTable = new OnlineTable(this.ctx, {
     exists: () => Boolean(this.findLedger()),
     roster: () => {
