@@ -4,6 +4,9 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 ## Integrated milestones
 
+- Smart bots infer unseen cards from public play, compare bids and legal moves against projected standings and payouts, and search the last two tricks. The game log and JSON export show explanations after completed deals. Accepted online totals of exactly nine auto-award bid + 0.1 in rounds 1–4.
+- New bot games post balances. **Settle without bots** removes unpaid bot obligations before netting human payments and records the waiver. Existing practice games stay score-only. Set the production Worker variable `BOT_ROLLOUT` to `practice` to suspend search and start future bot games in practice mode without dropping newer ledger events.
+
 - Production switched to fresh `GroupLedger` storage in `v8-group-ledger`. Live assets matched the local build and the old test lobby went from HTTP 200 to 404. The subsequent `v9-retire-table-ledger` migration deletes only the unbound `TableLedger` namespace. The separate preview Worker keeps its original binding.
 - Extra players spectate. The Worker shares only public plays plus one hand by consent, with one choice per game. Hosts can seat a viewer, move a player, transfer hosting, kick or ban. The four-seat lock removes spectators and blocks other sessions without restricting ledger reads.
 - Table and ledger joins reject active duplicate names and protect the original browser for one minute after disconnect detection. A ledger supports one in-person or online game at a time.
@@ -12,10 +15,12 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 - Portrait play uses a single row of suit-colored ranks with raised playable cards. The table includes new practice portraits, card art and a separate landscape hand.
 - All new games in either mode share the same group link, identities, history, balances and receipts. On unlocked tables anyone with the link can claim a released or unprotected name, including the owner. Keep the link private. Hosts and editors can copy the invite or export a ledger without managing codes.
 - Scores, results and history use one notebook with player columns, score rows and totals. A high call has its own row and game log. The Worker advances 12 seconds after the final trick or the host can deal immediately. It waits for vacant seats or an empty table.
-- New ledgers use direct payout amounts (default USD 5/10/15) and retain the selected currency across modes. Practice leaves balances alone. Payouts are in Balances. Legacy backups preserve their effective rates.
+- New ledgers use direct payout amounts (default USD 5/10/15) and retain the selected currency across modes. Payouts are in Balances. Legacy backups preserve their effective rates.
 - The mobile table supports dark, light and green themes, individual sound and tap preferences, bounded swipes and animated seat changes. Direct reactions animate between players. The host can enable the optional played-card counter, which starts off.
 
 ## Verification and limits
+
+The bot release passed lint, TypeScript, the quick suite, all eight extended scenarios across parallel runs, both Wrangler dry runs and 22 browser cases across Android Chromium and iPhone WebKit profiles. Tests cover exact-nine awards, card tracking, standings-sensitive decisions, human-only settlement, backup replay and the practice rollback. In a local comparison over 40 fixed deals played twice with seats swapped, the bots made 115 of 160 three-trick calls versus 98 for the previous policy. This isolates card play with fixed bids.
 
 Android Chromium and iPhone WebKit profiles covered watching, consent, seat changes, host handoff, locking and active duplicate rejection. Worker checks cover reconnect grace, shared-hand privacy, substitutions and mode exclusivity.
 

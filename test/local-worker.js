@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
-export async function localWorker({ idleSeconds } = {}) {
+export async function localWorker({ idleSeconds, botDelayMs, practiceBots } = {}) {
   const persistence = await mkdtemp(join(tmpdir(), "callbreak-worker-"));
   const listener = createServer().listen(0, "127.0.0.1");
   await once(listener, "listening");
@@ -36,6 +36,8 @@ export async function localWorker({ idleSeconds } = {}) {
       child = spawn(process.execPath, [
         "node_modules/wrangler/bin/wrangler.js", "dev", "--env", "", "--local",
         "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", "0", "--persist-to", persistence,
+        ...(practiceBots ? ["--var", "BOT_ROLLOUT:practice"] : []),
+        ...(botDelayMs === 100 ? ["--var", "BOT_TEST_DELAY_MS:100"] : []),
         ...(idleSeconds ? ["--var", `LEDGER_IDLE_SECONDS:${idleSeconds}`] : []),
       ], {
         cwd: root, detached, stdio: ["ignore", "pipe", "pipe"],

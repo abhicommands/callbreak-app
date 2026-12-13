@@ -1,6 +1,7 @@
 const SUITS = ["S", "H", "C", "D"];
 const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
-const DECK = SUITS.flatMap((suit) => RANKS.toReversed().map((rank) => suit + rank));
+export const DECK = Object.freeze(SUITS.flatMap((suit) => RANKS.toReversed().map((rank) => suit + rank)));
+const power = Object.fromEntries(DECK.map((card, i) => [card, (i < 13 ? 25 : 12) - i % 13]));
 
 export const TRICK_SWEEP_MS = 1000;
 export const FINAL_TRICK_MS = 3200;
@@ -31,10 +32,8 @@ export function dealHands() {
     cards.slice(seat * 13, (seat + 1) * 13).sort((a, b) => DECK.indexOf(a) - DECK.indexOf(b)));
 }
 
-function strength(card, lead) {
-  const rank = RANKS.indexOf(card.slice(1));
-  if (card[0] === "S") return rank + 13;
-  return card[0] === lead ? rank : -1;
+export function strength(card, lead) {
+  return card[0] === "S" || card[0] === lead ? power[card] : -1;
 }
 
 export function winningPlay(trick) {
@@ -43,12 +42,23 @@ export function winningPlay(trick) {
     strength(play.card, lead) > strength(winner.card, lead) ? play : winner);
 }
 
+// Following the lead takes precedence over any off-suit winner. Within
+// that group an available overtake is compulsory, including overtrumps.
+export const playPriority = (follows, overtakes) => (follows ? 2 : 0) + (overtakes ? 1 : 0);
+
 export function legalCards(hand, trick) {
   if (!trick.length) return hand;
   const lead = trick[0].card[0];
   const winner = strength(winningPlay(trick).card, lead);
-  const following = hand.filter((card) => card[0] === lead);
-  const candidates = following.length ? following : hand;
-  const winning = candidates.filter((card) => strength(card, lead) > winner);
-  return winning.length ? winning : candidates;
+  let required = 0;
+  const legal = [];
+  for (const card of hand) {
+    const priority = playPriority(card[0] === lead, strength(card, lead) > winner);
+    if (priority > required) {
+      legal.length = 0;
+      required = priority;
+    }
+    if (priority === required) legal.push(card);
+  }
+  return legal;
 }

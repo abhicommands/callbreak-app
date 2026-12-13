@@ -132,7 +132,7 @@ test("online scoring finishes five deals and settles only when the roster stayed
       if (substitute && round === 2) players = [...players.slice(0, 3), { id: "5", name: "E" }];
       const last = players[3].id;
       applyCommand(game, "record-online-round", {
-        round, players, bids: { 1: 3, 2: 2, 3: 2, [last]: 2 }, actuals: { 1: 4, 2: 4, 3: 3, [last]: 2 },
+        round, players, bids: { 1: 3, 2: 3, 3: 2, [last]: 2 }, actuals: { 1: 4, 2: 4, 3: 3, [last]: 2 },
       }, 1000 + round);
     }
     assert.deepEqual(Object.keys(game.roundData), ["1", "2", "3", "4", "5"]);
@@ -261,6 +261,93 @@ function harness(t, origin) {
   return { id, path, ledger, recovery, players, actor, request, command, apply, setup, join, bidAll, playDeal };
 }
 
+test("the Worker rollback starts score-only bot games without changing the online rules", async t => {
+  const worker = await localWorker({ practiceBots: true, botDelayMs: 100 });
+  t.after(() => worker.dispose());
+  await worker.start();
+  const game = harness(t, worker.origin);
+  const [host] = game.players;
+  await game.setup();
+  await game.apply(host, "bots");
+  assert.equal(host.view.practiceBots, true);
+  await game.apply(host, "start");
+  assert.equal(host.view.scores.game.practice, true);
+  await waitFor(() => host.view.turn === host.view.seat);
+  await game.apply(host, "bid", { value: 7 });
+  await waitFor(() => host.view.phase === "playing");
+  assert.ok(host.view.seats.every(player => player.bid > 0));
+});
+
+test("online totals of exactly nine auto-award the first four rounds and round five still plays", async t => {
+  const worker = await localWorker();
+  t.after(() => worker.dispose());
+  await worker.start();
+  const game = harness(t, worker.origin);
+  const [host, ...guests] = game.players;
+  await game.setup({ bidSeconds: 0, playSeconds: 0, minimumBid: 9 });
+  for (const player of guests) await game.join(player);
+  await game.apply(host, "start");
+
+  for (let round = 1; round <= 4; round++) {
+    if (round > 1) await game.apply(host, "next");
+    const firstBidder = host.view.turn;
+    await game.bidAll(game.players, [3, 2, 2, 2]);
+    assert.equal(host.view.scores.game.roundInfo[round].bidderOrder[0], host.view.seats[firstBidder].id);
+    await waitFor(() => host.view.phase === "between");
+    const saved = host.view.scores.game.roundData[round];
+    assert.equal(saved.status, "AUTO_AWARDED");
+    assert.deepEqual(Object.values(saved.bids).sort(), [2, 2, 2, 3]);
+    assert.deepEqual(saved.actuals, {});
+    assert.deepEqual(saved.points, Object.fromEntries(Object.entries(saved.bids).map(([id, bid]) => [id, bid + 0.1])));
+    assert.equal(Object.values(saved.points).reduce((sum, value) => sum + Math.round(value * 10), 0), 94);
+    assert.deepEqual(host.view.hand, []);
+    assert.deepEqual(host.view.seats.map(player => player.wins), [0, 0, 0, 0]);
+  }
+
+  await game.apply(host, "next");
+  await game.bidAll(game.players, [3, 2, 2, 2]);
+  assert.equal(host.view.round, 5);
+  assert.equal(host.view.phase, "playing");
+  assert.deepEqual(Object.values(host.view.scores.game.roundData[5].bids).sort(), [2, 2, 2, 3]);
+  assert.equal(Object.values(host.view.scores.game.roundData[5].bids).reduce((sum, bid) => sum + bid, 0), 9);
+  assert.equal(await game.playDeal(game.players), 48);
+  assert.equal(host.view.scores.game.roundData[5].status, "PLAYED");
+
+  const archive = await game.request(game.path + "/export", { player: host });
+  assert.equal(archive.status, 200);
+  assert.equal(archive.data.events.filter(event => event.action === "award-online-round").length, 4);
+  const restoredId = hex(16);
+  const restored = await game.request("/api/ledger/" + restoredId + "/setup", {
+    player: game.actor("Restore"),
+    body: { expectedRevision: 0, action: "restore", recoveryKey: hex(32), payload: archive.data },
+  });
+  assert.equal(restored.status, 201);
+  const history = await game.request("/api/ledger/" + restoredId + "/history/1");
+  assert.deepEqual(history.data.ledger.game.roundData, host.view.scores.game.roundData);
+  assert.deepEqual(history.data.logs.map(log => log.round), [5]);
+});
+
+test("a configured minimum above nine rejects nine and asks for a rebid", async t => {
+  const worker = await localWorker();
+  t.after(() => worker.dispose());
+  await worker.start();
+  const game = harness(t, worker.origin);
+  const [host, ...guests] = game.players;
+  await game.setup({ bidSeconds: 0, playSeconds: 0, minimumBid: 10 });
+  for (const player of guests) await game.join(player);
+  await game.apply(host, "start");
+  const initialHands = game.players.map(player => [...player.view.hand]);
+  await game.bidAll(game.players, [3, 2, 2, 2]);
+  await waitFor(() => host.view.attempts === 2);
+  assert.equal(host.view.phase, "bidding");
+  assert.deepEqual(game.players.map(player => player.view.hand), initialHands);
+  assert.deepEqual(host.view.seats.map(player => player.bid), [null, null, null, null]);
+  await game.bidAll(game.players, [4, 2, 2, 2]);
+  assert.equal(host.view.phase, "playing");
+  assert.equal(host.view.round, 1);
+  assert.equal(host.view.scores.game.roundData[1]?.status, "BIDS_SET");
+});
+
 test("four authenticated players rebid the same cards, recover seats, substitute, and populate a restorable ledger @extended", { timeout: 120_000 }, async (t) => {
   const worker = await localWorker();
   t.after(() => worker.dispose());
@@ -295,7 +382,7 @@ test("four authenticated players rebid the same cards, recover seats, substitute
   await waitFor(() => game.players.every((player) => player.view.attempts === 2));
   assert.deepEqual(game.players.map((player) => player.view.hand), original);
   assert.deepEqual(host.view.seats.map((seat) => seat.bid), [null, null, null, null]);
-  await game.bidAll(game.players, [3, 2, 2, 2]);
+  await game.bidAll(game.players, [3, 3, 2, 2]);
   assert.equal(host.view.phase, "playing");
 
   cory.socket.close();
@@ -436,7 +523,7 @@ test("four authenticated players rebid the same cards, recover seats, substitute
     assert.equal(recoveredHost.view.dealer, regularDealer);
     assert.equal(recoveredHost.view.turn, firstBidder);
   }
-  await game.bidAll(seats, [3, 2, 2, 2]);
+  await game.bidAll(seats, [3, 3, 2, 2]);
   assert.equal(await game.playDeal(seats), 48);
   const final = (await game.request(`${game.ledger}/snapshot`)).data;
   const second = final.game.roundData[2];
@@ -451,7 +538,7 @@ test("four authenticated players rebid the same cards, recover seats, substitute
 
   for (let round = 3; round <= 5; round++) {
     await game.apply(recoveredHost, "next");
-    await game.bidAll(seats, [3, 2, 2, 2]);
+    await game.bidAll(seats, [3, 3, 2, 2]);
     assert.equal(await game.playDeal(seats), 48);
   }
   assert.equal(recoveredHost.view.phase, "finished");
@@ -765,7 +852,7 @@ test("a substitute plays the remaining hand for its bidder and scores their own 
   await game.setup();
   for (const p of [outgoing, c, d]) await game.join(p);
   await game.apply(host, "start");
-  await game.bidAll(game.players, [3, 2, 2, 2]);
+  await game.bidAll(game.players, [3, 3, 2, 2]);
   const target = outgoing.view.seat;
   const bidder = host.view.seats[target].id;
   const remaining = outgoing.view.hand;
@@ -788,7 +875,7 @@ test("a substitute plays the remaining hand for its bidder and scores their own 
   await game.apply(host, "order", { value: order });
   await game.apply(host, "next");
   assert.deepEqual(host.view.seats.map(p => p.id), order);
-  await game.bidAll(seated, [3, 2, 2, 2]);
+  await game.bidAll(seated, [3, 3, 2, 2]);
   assert.equal(host.view.scores.game.roundInfo[2].dealerId, upcomingDealer);
   assert.ok(host.view.scores.game.roundData[2].bids[subId]);
   await game.apply(host, "end");
@@ -810,7 +897,7 @@ test("first returning friend hosts the next lobby after a completed game and car
   await game.apply(a, "start");
   for (let deal = 1; deal <= 5; deal++) {
     if (deal > 1) await game.apply(a, "next");
-    await game.bidAll(game.players, [3, 2, 2, 2]);
+    await game.bidAll(game.players, [3, 3, 2, 2]);
     await game.playDeal(game.players);
   }
   if (a.view.scores.summary.pendingTie.length) await game.apply(a, "settle", { value: { splitTie: true } });

@@ -3,10 +3,14 @@ import { localWorker } from "../local-worker.js";
 
 test("practice fits small screens, keeps personal preferences and supports single taps and swipes in both orientations", async ({ browser }, info) => {
   test.setTimeout(100_000);
-  const worker = await localWorker();
+  const worker = await localWorker({ botDelayMs: 100 });
   const phone = devices[browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7"];
   const page = await browser.newPage(phone);
   const button = name => page.getByRole("button", { name, exact: true });
+  const revealHighBids = async () => {
+    const moreBids = button("More bids");
+    if (await moreBids.isVisible()) await moreBids.tap();
+  };
   const save = async (name, screen = page) => {
     if (!process.env.TABLE_SCREENSHOTS) return;
     await screen.evaluate(() => Promise.all(document.getAnimations().filter(animation =>
@@ -26,19 +30,21 @@ test("practice fits small screens, keeps personal preferences and supports singl
     await expect(page.getByLabel("Invite link", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("code")).toHaveText(/[a-f0-9]{32}/);
     await page.getByText("Game settings", { exact: true }).tap();
-    await page.getByLabel("Bot pace").selectOption("100");
+    await expect(page.getByLabel("Bot pace")).toHaveCount(0);
     await page.getByLabel("Seconds to bid").fill("120");
     await page.getByLabel("Seconds to play").fill("120");
     await button("Save settings").tap();
     await expect(page.getByText(/120s bid/)).toBeVisible();
     await button("Fill with bots").tap();
-    await expect(page.getByText("Practice bot", { exact: true })).toHaveCount(3);
+    await expect(page.getByText("Smart bot", { exact: true })).toHaveCount(3);
     await page.getByText("Table controls", { exact: true }).tap();
     await page.getByLabel("First dealer").selectOption({ index: 4 });
     await button("Start game").tap();
     const hand = page.locator(".match-hand button.playing-card");
     await expect(hand).toHaveCount(13);
-    await expect(button("Bid 3")).toBeEnabled();
+    await revealHighBids();
+    await expect(button("Bid 7")).toBeEnabled();
+    await expect(page.getByText("Practice · No balance changes", { exact: true })).toHaveCount(0);
     await save("deal");
     const labels = await hand.evaluateAll(cards => cards.map(card => card.getAttribute("aria-label")));
     for (const [width, height] of [[320, 500], [568, 260], [568, 280], [568, 300], [844, 390], [430, 880], [390, 730]]) {
@@ -91,7 +97,9 @@ test("practice fits small screens, keeps personal preferences and supports singl
     await otherSeat.getByRole("button", { name: `React to ${otherName}` }).tap();
     await button("👏").tap();
     await expect(otherSeat.locator(".reaction-bubble")).toHaveText("👏");
-    await button("Bid 3").tap();
+    // Keep this round above the exact-nine auto-award total.
+    await revealHighBids();
+    await button("Bid 7").tap();
     const legal = page.locator(".match-hand button.playing-card:enabled").first();
     await expect(legal).toBeVisible();
     await save("lead");
@@ -199,6 +207,13 @@ test("practice fits small screens, keeps personal preferences and supports singl
     await expect(ledger.getByRole("dialog").locator("[data-won]")).toHaveCount(13);
     await expect(ledger.getByRole("dialog").locator("[data-led]")).toHaveCount(13);
     await save("log", ledger);
+    const log = ledger.getByRole("dialog");
+    await log.getByText("Bot decisions", { exact: true }).tap();
+    const bots = log.getByRole("group", { name: "Bot to review" }).getByRole("button");
+    await expect(bots).toHaveCount(3);
+    await bots.nth(1).tap();
+    await expect(bots.nth(1)).toHaveAttribute("aria-pressed", "true");
+    await expect(log.getByRole("list", { name: /decisions/ }).locator("li")).toHaveCount(14);
     await ledger.close();
   } finally {
     await page.close();

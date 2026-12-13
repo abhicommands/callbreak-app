@@ -3,6 +3,7 @@
   "name": "callbreak-app",
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-24",
+  "vars": { "BOT_ROLLOUT": "strategy" },
   "workers_dev": true,
   "preview_urls": true,
   "assets": {
@@ -33,6 +34,7 @@
     "preview": {
       "name": "callbreak-ledger-preview",
       "main": "worker/preview.ts",
+      "vars": { "BOT_ROLLOUT": "strategy" },
       "workers_dev": true,
       "preview_urls": false,
       "durable_objects": {

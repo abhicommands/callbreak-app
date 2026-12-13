@@ -1,8 +1,8 @@
 import { dealHands, FINAL_TRICK_MS, legalCards, nextSeat, randomIndex, shuffled, TRICK_SWEEP_MS,
   winningPlay } from "../server/src/services/callbreakCards.js";
-import { highBidResult, highBidSeatIndices, highestBidder } from "../server/src/services/gameService.js";
+import { awardsNine, highBidResult, highBidSeatIndices, highestBidder } from "../server/src/services/gameService.js";
 import { DEFAULT_BOT_DELAY, DEFAULT_MINIMUM_BID, REACTIONS, tableSettings } from "../server/src/services/tableSettings.js";
-import { botBid, botCard } from "../server/src/services/tableBots.js";
+import { decideBid, decidePlay } from "../server/src/services/tableBots.js";
 import { HttpError, assert } from "../server/src/utils/errors.js";
 import { asObject, backupVerifier, bearer, credential, digest, json, matches, readJson, type Payload } from "./protocol";
 
@@ -27,7 +27,11 @@ type Play = { seat: number; card: string; id?: string; name?: string };
 type LoggedTrick = { plays: Play[]; winner: number };
 type CompletedTrick = { plays: Play[]; winner: number; winnerId: string; number: number; completedAt: number; automatic?: true };
 type Clock = { deadline: number | null; remainingMs: number; limitMs: number };
+type BotDecision = {
+  seat: number; trick: number; value: string | number; samples: number; reason: string; alternative?: string | number;
+};
 type Deal = {
+  botDecisions?: BotDecision[];
   seen?: { token: string; name: string; seat: number }[];
   hands: string[][]; bids: (number | null)[]; wins: number[]; turn: number;
   trick: Play[]; lastTrick: CompletedTrick | null; penultimate?: CompletedTrick;
@@ -81,6 +85,8 @@ type LedgerAccess = {
   write(id: string, action: string, payload: Payload, at: number): void;
   publish(): void;
   snapshot(): unknown;
+  practiceBots(): boolean;
+  testBotDelay(): number | undefined;
   pendingTie(): boolean;
   backup(): Response;
 };
@@ -393,7 +399,7 @@ export class OnlineTable {
       // Keep final trick counts even if a seat is vacated on the results screen.
       side: deal?.side && { ...deal.side, wins: deal.wins },
       gameIndex: room.gameIndex ?? Number(room.hasLedger),
-      settings: room.settings, now,
+      settings: room.settings, now, practiceBots: this.ledger.practiceBots(),
       pending: Boolean(viewer), requests,
       seats: room.seats.map((player, index) => player && {
         ...identity(player), host: player.token === captain(room), online: online[index], left: Boolean(player.left), vacant: Boolean(player.detached), reserved: Boolean(player.token && !player.left),
@@ -522,7 +528,8 @@ export class OnlineTable {
     if (!room.deal) return;
     room.turnVersion = turnVersion(room) + 1;
     const seconds = room.phase === "bidding" ? room.settings?.bidSeconds : room.settings?.playSeconds;
-    const limitMs = botTurn(room) ? room.settings?.botDelayMs ?? DEFAULT_BOT_DELAY : (seconds ?? 0) * 1000;
+    const pace = room.phase === "bidding" ? 1600 : room.deal.hands[room.deal.turn].length <= 2 ? 1100 : DEFAULT_BOT_DELAY;
+    const limitMs = botTurn(room) ? this.ledger.testBotDelay() ?? pace : (seconds ?? 0) * 1000;
     room.deal.clock = midDeal(room) && limitMs ? { deadline: at + limitMs, remainingMs: limitMs, limitMs } : null;
   }
 
@@ -598,6 +605,35 @@ export class OnlineTable {
     });
   }
 
+  private botMove(room: Active, deal: Deal, seat: number) {
+    // Pass a separate observation, never the room, the other hands, consent
+    // state, stored decisions, or a seed derived from the true shuffle.
+    type Result = { status: string; points: Record<string, number>; actuals: Record<string, number>; bids: Record<string, number> };
+    const { game } = this.ledger.snapshot() as { game: { roundData: Record<string, Result>; rosterChanged?: boolean } };
+    const past = Object.values(game.roundData).filter(r => r.status === "PLAYED" || r.status === "AUTO_AWARDED");
+    const ids = room.seats.map((p, i) => (deal.bidders?.[i] ?? p)!.id);
+    const previousPoints = ids.map(id => past.flatMap(r => r.points[id] === undefined ? [] : [r.points[id]]));
+    const habits = ids.map(id => {
+      // Shrink sparse observations toward neutral and ignore auto-awards.
+      const played = past.filter(r => r.status === "PLAYED" && r.actuals[id] !== undefined);
+      return played.reduce((sum, r) => sum + Math.max(-2, Math.min(2, r.actuals[id] - r.bids[id] - .5)), 0) / (3 + played.length);
+    });
+    const settings = room.settings ?? tableSettings();
+    const view = {
+      fastPolicy: this.ledger.practiceBots(),
+      seat, hand: deal.hands[seat].slice(), trick: deal.trick, tricks: deal.tricks ?? [], wins: deal.wins,
+      dealer: room.dealer, round: room.round, attempts: deal.attempts, minimumBid: settings.minimumBid,
+      bids: deal.bids.map((bid, i) => deal.side && deal.side.bidder !== i ? null : bid),
+      weights: settings.weights, stake: settings.stake, side: deal.side, habits, previousPoints,
+      totals: previousPoints.map(scores => scores.reduce((sum, p) => sum + p, 0)),
+      rosterChanged: game.rosterChanged || previousPoints.some(list => list.length !== past.length),
+    };
+    const bidding = room.phase === "bidding";
+    const decision = bidding ? decideBid(view) : decidePlay(view);
+    (deal.botDecisions ??= []).push({ ...decision, seat, trick: bidding ? 0 : view.tricks.length + 1 });
+    return decision;
+  }
+
   async alarm() {
     const result = await this.ctx.storage.transaction(async (txn) => {
       const room = this.room;
@@ -616,14 +652,14 @@ export class OnlineTable {
         const { deal } = room;
         const seat = deal.turn;
         const bot = room.seats[seat]!.bot;
+        const decision = bot ? this.botMove(room, deal, seat) : null;
         if (room.phase === "bidding") {
-          const value = bot ? botBid(deal.hands[seat], deal.bids, room.settings?.minimumBid ?? DEFAULT_MINIMUM_BID,
-            deal.attempts) : 1 + randomIndex(4);
+          const value = decision ? Number(decision.value) : 1 + randomIndex(4);
           ledgerChanged = this.bid(room, deal, seat, value, room.seriesId, at);
           deal.lastAuto = { seat, action: "bid", value };
         } else {
           const allowed = legalCards(deal.hands[seat], deal.trick);
-          const value = bot ? botCard(allowed) : allowed[randomIndex(allowed.length)];
+          const value = decision ? String(decision.value) : allowed[randomIndex(allowed.length)];
           ledgerChanged = this.play(room, deal, seat, value, room.seriesId, at);
           deal.lastAuto = { seat, action: "play", value };
         }
@@ -683,7 +719,17 @@ export class OnlineTable {
       deal.attempts++;
       deal.bids.fill(null);
       deal.bidders.fill(null);
+      delete deal.botDecisions;
       return false;
+    }
+    if (awardsNine(room.round, total, room.settings?.minimumBid ?? DEFAULT_MINIMUM_BID)) {
+      this.ledger.write(seriesId, "award-online-round", {
+        round: room.round, ...this.ledgerBids(room, deal), botDecisions: deal.botDecisions,
+      }, at);
+      // The unplayed hands never become part of the public trick history.
+      deal.hands = [[], [], [], []];
+      room.phase = "between";
+      return true;
     }
     room.phase = "playing";
     const order = [1, 2, 3, 4].map((offset) => (room.dealer + offset) % 4);
@@ -721,7 +767,14 @@ export class OnlineTable {
     const scored = this.completeTrick(room, deal, id, at);
     if (seatsReserved(room) && deal.hands.every((hand) => hand.length === 1)) {
       deal.penultimate = deal.lastTrick ?? undefined;
-      for (let index = 0; index < 4; index++) appendCard(room, deal, deal.turn, deal.hands[deal.turn][0]);
+      for (let index = 0; index < 4; index++) {
+        const seat = deal.turn;
+        const value = deal.hands[seat][0];
+        if (room.seats[seat]?.bot) (deal.botDecisions ??= []).push({
+          seat, trick: 13, value, samples: 0, reason: "Last card in hand. The table played it automatically.",
+        });
+        appendCard(room, deal, seat, value);
+      }
       return this.completeTrick(room, deal, id, at, true);
     }
     return ledgerChanged || scored;
@@ -748,7 +801,7 @@ export class OnlineTable {
         changed = true;
       }
       if (remaining) return changed;
-      this.ledger.write(id, "close-online-side", { round: room.round, tricks: deal.tricks }, at);
+      this.ledger.write(id, "close-online-side", { round: room.round, tricks: deal.tricks, botDecisions: deal.botDecisions }, at);
       room.phase = "side-result";
       return true;
     }
@@ -765,7 +818,7 @@ export class OnlineTable {
 
     const { players, bids, dealerId } = this.ledgerBids(room, deal);
     this.ledger.write(id, "record-online-round", {
-      round: room.round, players, dealerId, tricks: deal.tricks,
+      round: room.round, players, dealerId, tricks: deal.tricks, botDecisions: deal.botDecisions,
       bids,
       actuals: Object.fromEntries(players.map(({ id: playerId }, index) => [playerId, deal.wins[index]])),
     }, at);
@@ -776,7 +829,7 @@ export class OnlineTable {
 
   private toggleBots(room: Active, live: Set<string>) {
     assert(!room.locked, 409, "Unlock the table to change bot seats.");
-    assert(room.phase === "lobby", 409, "Change practice seats in the lobby.");
+    assert(room.phase === "lobby", 409, "Change bot seats in the lobby.");
     delete room.nextOrder;
     if (occupied(room).some(p => p.bot)) {
       room.seats = room.seats.map(player => {
@@ -1062,7 +1115,8 @@ export class OnlineTable {
       const prior = this.ledger.roster();
       const previous = prior.players.slice(0, 4);
       const players = startingSeats(room, previous);
-      const practice = players.some(player => player.bot);
+      const hasBots = players.some(player => player.bot);
+      const practice = hasBots && this.ledger.practiceBots();
       const dealerId = room.nextDealerId ?? prior.nextDealerId;
       let dealer = players.findIndex(player => player.id === dealerId);
       if (dealer < 0) dealer = previous.findIndex(player => player.id === prior.nextDealerId);
@@ -1086,7 +1140,7 @@ export class OnlineTable {
         room.nextPlayer = 5;
         const settings = room.settings ?? tableSettings();
         this.ledger.write(id, "create", { name: room.name, players: players.map(({ name }) => name),
-          ...(practice && { practice, botIds: players.filter(player => player.bot).map(p => p.id) }),
+          ...(hasBots && { practice, botIds: players.filter(player => player.bot).map(p => p.id) }),
           rulesVersion: 2, pace: { bidSeconds: settings.bidSeconds, playSeconds: settings.playSeconds,
             botDelayMs: settings.botDelayMs, showBacks: settings.showBacks, cardCounter: settings.cardCounter },
           weights: settings.weights, stake: settings.stake, currency: settings.currency, minimumBid: settings.minimumBid,

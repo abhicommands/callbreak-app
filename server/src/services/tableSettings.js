@@ -12,7 +12,7 @@ export const PAYOUT_OPTIONS = [[1, 2, 3], [5, 10, 15], [10, 20, 30]];
 export const DEFAULT_CURRENCY = "USD";
 export const CURRENCIES = { USD: "$", NPR: "रु", INR: "₹", EUR: "€", GBP: "£" };
 export const DEFAULT_MINIMUM_BID = 9;
-export const DEFAULT_BOT_DELAY = 650;
+export const DEFAULT_BOT_DELAY = 1350;
 export const REACTIONS = ["👏", "🔥", "😂", "😮", "🤝", "💔", "💋", "💣"];
 
 export function validCurrency(value) {

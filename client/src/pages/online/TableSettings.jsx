@@ -72,10 +72,6 @@ export function SettingsFields({ settings = {}, online = true, currencyLocked = 
               style={{ width: 22, height: 22, minHeight: 22, accentColor: "var(--action)" }} />
             Card counter
           </label>
-          <label>Bot pace<select name="botDelayMs" defaultValue={settings.botDelayMs ?? 650}>
-            <option value="100">Quick · 0.1s</option><option value="650">Standard · 0.65s</option>
-            <option value="1500">Relaxed · 1.5s</option>
-          </select></label>
         </div>}
         {online && <p className="online-muted">Use 0 for an untimed turn. On timeout, the table makes a legal move.</p>}
       </fieldset>

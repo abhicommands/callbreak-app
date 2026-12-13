@@ -69,7 +69,7 @@ function NextGame({ game, ownerId, busy, start, nextPlayerId }) {
             {!id && <label>New player in seat {i + 1}<input name={"name" + i} required maxLength={80} /></label>}
           </div>)}
           {seats.some((id) => candidates.some((player) => player.bot && player.id === id)) &&
-            <p className="ledger-note">Practice with bots · Scores only. Balances won’t change.</p>}
+            <p className="ledger-note">Bots count toward balances. You can exclude them when you settle up.</p>}
           <label>First dealer<select value={dealer} onChange={(event) => setDealer(Number(event.target.value))}>
             {seats.map((id, i) => <option key={i} value={i}>{names.get(id) ?? "Seat " + (i + 1)}</option>)}
           </select></label>

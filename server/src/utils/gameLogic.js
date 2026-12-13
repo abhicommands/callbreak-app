@@ -16,6 +16,17 @@ export function transfer(session, from, to, units) {
   const debit = session.balanceUnits[from] - units;
   const credit = session.balanceUnits[to] + units;
   assert(Number.isSafeInteger(debit) && Number.isSafeInteger(credit), 409, "Balance limit reached.");
+  // Once the ledger nets payments, a person who pays a bot can appear to owe
+  // a different person instead. Keep the signed balance of each bot pair so
+  // those exact transfers can be waived before netting, even in a later game.
+  if (units && session.players.some(p => p.bot && (p.id === from || p.id === to))) {
+    const pairs = session.botTransferUnits ??= {};
+    const key = from < to ? `${from}:${to}` : `${to}:${from}`;
+    const net = (pairs[key] ?? 0) + (from < to ? units : -units);
+    assert(Number.isSafeInteger(net), 409, "Balance limit reached.");
+    if (net) pairs[key] = net;
+    else delete pairs[key];
+  }
   session.balanceUnits[from] = debit;
   session.balanceUnits[to] = credit;
 }
@@ -119,6 +130,12 @@ export function scorePlayedRound(session, round, at) {
   }, at);
 }
 
+// Also used for projected final scores in the bot's rollout evaluator.
+export function settlementPriority(points) {
+  if (points.length === 5 && points.toSorted((a, b) => a - b).every((score, i) => score === i + 1)) return 2;
+  return points.length && points.every(score => score === points[0]) ? 1 : 0;
+}
+
 function settlementRanking(session) {
   const { totalsPoints: totals } = pointTotals(session);
   const rounds = session.rounds || 5;
@@ -140,20 +157,7 @@ function settlementRanking(session) {
       pointsByRound.push(value);
     }
 
-    const isConstant =
-      pointsByRound.length === rounds &&
-      pointsByRound.every(
-        (point) => point === pointsByRound[0]
-      );
-
-    const sortedPoints = [...pointsByRound].sort((a, b) => a - b);
-    const isSequence =
-      rounds === 5 &&
-      sortedPoints.every(
-        (point, index) => point === index + 1
-      );
-
-    const priority = isSequence ? 2 : isConstant ? 1 : 0;
+    const priority = settlementPriority(pointsByRound);
 
     return {
       id: player.id,

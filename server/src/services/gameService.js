@@ -1,4 +1,4 @@
-import { beginSide, dealLog, finishSide, highBidTransfers, historyEntries, scoreSide, sideHistory, upgradeHistory } from "./gameRecords.js";
+import { beginSide, botLog, dealLog, finishSide, highBidTransfers, historyEntries, scoreSide, sideHistory, upgradeHistory } from "./gameRecords.js";
 import { assert } from "../utils/errors.js";
 import {
   allRoundsResolved,
@@ -80,7 +80,8 @@ function newGame(seriesId, gameIndex, source, dealerId, at) {
     gameId: String(gameIndex),
     displayNumber: source.displayNumber ? source.displayNumber + source.sideGames.length + 1 : 1,
     sideGames: [],
-    practice: Boolean(source.practice || source.players.some(player => player.bot)),
+    // A game keeps its original payout mode across deployments and restores.
+    practice: Boolean(source.practice),
     ...(source.tableOptions && { tableOptions: source.tableOptions }),
     name: source.name,
     currency: source.currency ?? DEFAULT_CURRENCY,
@@ -91,6 +92,7 @@ function newGame(seriesId, gameIndex, source, dealerId, at) {
     settlementConfig: { ...source.settlementConfig },
     settings: { ...source.settings },
     balanceUnits: { ...source.balanceUnits },
+    ...(source.botTransferUnits && { botTransferUnits: { ...source.botTransferUnits } }),
     roundInfo: {},
     roundData: {},
     roundHistory: {},
@@ -133,7 +135,7 @@ export function createGame(seriesId, input, at, restoring = false) {
   }
   assert(input.practice === undefined || (mode === "online" && typeof input.practice === "boolean"), 400, "Invalid practice setting.");
   return newGame(seriesId, 1, {
-    practice: input.practice,
+    practice: input.practice ?? (restoring && roster.some(player => player.bot)),
     tableOptions,
     name: requireName(name),
     currency,
@@ -174,12 +176,11 @@ function onlineRoster(game, players, restoring = false) {
 }
 
 function prepareOnlineRound(game, round, players, bids, dealerId, restoring) {
-  const completed = Object.values(game.roundData).filter(({ status }) => status === "PLAYED").length;
+  const completed = Object.values(game.roundData).filter(({ status }) => status === "PLAYED" || status === "AUTO_AWARDED").length;
   assert(game.mode === "online" && round === completed + 1,
     409, "Save online rounds in order.");
   validateRound(game, round);
   const roster = onlineRoster(game, players, restoring);
-  assert(game.practice || !roster.players.some(player => player.bot), 409, "Bots can only play practice games.");
   const dealerSeat = game.players.findIndex(({ id }) => id === game.roundInfo[round].dealerId);
   assert(dealerSeat !== -1, 409, "No dealer for this round.");
   Object.assign(game, roster);
@@ -191,6 +192,29 @@ function prepareOnlineRound(game, round, players, bids, dealerId, restoring) {
   const minimum = game.minimumBid ?? DEFAULT_MINIMUM_BID;
   assert(Object.values(bids).reduce((sum, value) => sum + value, 0) >= minimum,
     400, `Bids must total at least ${minimum}.`);
+}
+
+export function awardsNine(round, total, minimum) {
+  return round >= 1 && round < 5 && total === 9 && total >= minimum;
+}
+
+function trackRosterChange(game, round) {
+  const first = game.roundData[1]?.bids;
+  if (round > 1 && first && game.players.some(player => !Object.hasOwn(first, player.id))) game.rosterChanged = true;
+}
+
+// Separate audit event so backups of older nine-bid deals still replay as played.
+function awardOnlineRound(game, { round, players, bids, dealerId, botDecisions }, at, restoring) {
+  assert(!game.roundData[round], 409, "Bids are already locked.");
+  prepareOnlineRound(game, round, players, bids, dealerId, restoring);
+  const total = Object.values(bids).reduce((sum, value) => sum + value, 0);
+  assert(awardsNine(round, total, game.minimumBid ?? DEFAULT_MINIMUM_BID), 400, "This deal must be played.");
+  trackRosterChange(game, round);
+  applyAutoAward(game, round, bids, at);
+  if (botDecisions !== undefined) {
+    const log = { round, players: game.players, tricks: [], wins: [], autoAward: true };
+    (game.logs ??= []).push(botLog(log, bids, botDecisions));
+  }
 }
 
 function recordOnlineBids(game, { round, players, bids, dealerId }, at, restoring) {
@@ -234,7 +258,7 @@ function scoreOnlineSide(game, { round, won, remaining }, at) {
   side.outcome = bidderWon ? "WIN" : "LOSS";
 }
 
-function closeOnlineSide(game, { round, canceled, tricks }, at) {
+function closeOnlineSide(game, { round, canceled, tricks, botDecisions }, at) {
   const side = game.onlineSide;
   assert(side?.round === round && (canceled === true || side.outcome !== null), 409, "Finish the side game first.");
   if (canceled === true && !side.outcome) pushRoundEvent(game, round, { type: "HIGH_BID_CANCELED", dealerId: side.bidderId }, at);
@@ -243,21 +267,18 @@ function closeOnlineSide(game, { round, canceled, tricks }, at) {
     const caller = record.players.findIndex(player => player.id === side.bidderId);
     const log = dealLog(1, record.players, tricks, caller);
     assert((log.wins[caller] >= side.bid ? "WIN" : "LOSS") === side.outcome, 400, "Trick log disagrees with the caller result.");
-    record.log = log;
+    record.log = botLog(log, record.bids, botDecisions);
   }
   finishSide(record, at);
   delete game.onlineSide;
 }
 
-function recordOnlineRound(game, { round, players, bids, actuals, dealerId, tricks }, at, restoring) {
+function recordOnlineRound(game, { round, players, bids, actuals, dealerId, tricks, botDecisions }, at, restoring) {
   const locked = game.roundData[round];
   // Only the four identities credited for regular deals affect eligibility.
   // A separate high call may have used a different bench player.
-  const firstBids = game.roundData[1]?.bids;
   prepareOnlineRound(game, round, players, bids, dealerId, restoring);
-  if (round > 1 && firstBids && game.players.some(player => !Object.hasOwn(firstBids, player.id))) {
-    game.rosterChanged = true;
-  }
+  trackRosterChange(game, round);
   if (locked) {
     assert(locked.status === "BIDS_SET" && game.players.every(({ id }) => locked.bids[id] === bids[id]),
       409, "These bids do not match the locked deal.");
@@ -271,7 +292,7 @@ function recordOnlineRound(game, { round, players, bids, actuals, dealerId, tric
   }
   if (tricks !== undefined) {
     const leader = game.players.findIndex(player => player.id === game.roundInfo[round].bidderOrder[0]);
-    (game.logs ??= []).push(dealLog(round, game.players, tricks, leader, actuals));
+    (game.logs ??= []).push(botLog(dealLog(round, game.players, tricks, leader, actuals), bids, botDecisions));
   }
   saveActuals(game, round, actuals, at);
   if (round === game.rounds) {
@@ -445,6 +466,7 @@ const actions = {
   "score-online-side": scoreOnlineSide,
   "close-online-side": closeOnlineSide,
   "record-online-bids": recordOnlineBids,
+  "award-online-round": awardOnlineRound,
   "record-online-highbid": recordOnlineHighBid,
   "abandon-online-round"(game, { round }, at) {
     assert(game.mode === "online" && game.roundData[round]?.status === "BIDS_SET", 409, "No active online deal.");
@@ -518,15 +540,22 @@ export function applyCommand(game, action, payload, at, restoring = false) {
     assert(roster.players.some(({ id }) => id === payload.dealerId), 400, "Choose a seated dealer.");
     if (payload.settings !== undefined) applyOnlineSettings(game, payload.settings);
     Object.assign(game, roster);
-    game.practice = Boolean(payload.practice || roster.players.some(player => player.bot));
+    game.practice = payload.practice ?? (restoring && roster.players.some(player => player.bot));
     initDealerRotation(game, payload.dealerId);
     return game;
   }
   if (action === "mark-paid") {
-    const transfers = paymentTransfers(game.balanceUnits);
-    assert(transfers.length, 409, "The ledger is already paid up.");
-    (game.payments ??= []).push({ at, transfers });
+    const { withoutBots } = payload;
+    assert(withoutBots === undefined || typeof withoutBots === "boolean", 400, "Choose whether to exclude bots.");
+    const { transfersDue, transfersWithoutBots, botTransfers } = settlementOptions(game);
+    assert(transfersDue.length || botTransfers?.length, 409, "The ledger is already paid up.");
+    assert(!withoutBots || botTransfers?.length, 409, "There are no bot balances to remove.");
+    const receipt = withoutBots
+      ? { at, transfers: transfersWithoutBots, withoutBots: true, waivedBotTransfers: botTransfers }
+      : { at, transfers: transfersDue };
+    (game.payments ??= []).push(receipt);
     for (const id of Object.keys(game.balanceUnits)) game.balanceUnits[id] = 0;
+    delete game.botTransferUnits;
     return game;
   }
   if (action === "close-group-game" || action === "finish-group-game") {
@@ -551,7 +580,8 @@ export function applyCommand(game, action, payload, at, restoring = false) {
     assert(roster.players.some(({ id }) => id === payload.dealerId), 400, "Choose a seated dealer.");
     assert(payload.mode === "online" || (!payload.practice && !roster.players.some(player => player.bot)),
       400, "Choose four human players for in-person play.");
-    return newGame(game.seriesId, game.gameIndex + 1, { ...game, ...roster, rulesVersion: 2, practice: payload.practice,
+    return newGame(game.seriesId, game.gameIndex + 1, { ...game, ...roster, rulesVersion: 2,
+      practice: payload.practice ?? (restoring && roster.players.some(player => player.bot)),
       mode: payload.mode, minimumBid: config.minimumBid, settlementConfig: { weights: config.weights, stake: config.stake },
       pace: { bidSeconds: config.bidSeconds, playSeconds: config.playSeconds },
       tableOptions: { showBacks: config.showBacks, cardCounter: config.cardCounter, botDelayMs: config.botDelayMs },
@@ -565,10 +595,11 @@ export function applyCommand(game, action, payload, at, restoring = false) {
       assert(Number.isInteger(startDealerIndex) && startDealerIndex >= 0 && startDealerIndex < 4,
         400, "Invalid first dealer.");
       const roster = onlineRoster(game, players, restoring);
-      return newGame(game.seriesId, game.gameIndex + 1, { ...game, ...roster, practice: payload.practice },
+      return newGame(game.seriesId, game.gameIndex + 1, { ...game, ...roster,
+        practice: payload.practice ?? (restoring && roster.players.some(player => player.bot)) },
         roster.players[startDealerIndex].id, at);
     }
-    assert(["record-online-round", "record-online-bids", "record-online-highbid", "abandon-online-round", "settle-game",
+    assert(["record-online-round", "award-online-round", "record-online-bids", "record-online-highbid", "abandon-online-round", "settle-game",
       "start-online-side", "score-online-side", "close-online-side"].includes(action),
       409, "This ledger is updated by the online table.");
     assert(!game.onlineSide || ["score-online-side", "close-online-side"].includes(action), 409, "Finish the side game first.");
@@ -589,13 +620,15 @@ export function applyCommand(game, action, payload, at, restoring = false) {
 }
 
 export function publicGame(game) {
-  const { balanceUnits: _, roundEvents, roundHistory: _history, logs: _logs, sideGames: _sides, highBid, ...view } = game;
+  const { balanceUnits: _, botTransferUnits: _botUnits, roundEvents, roundHistory: _history,
+    logs: _logs, sideGames: _sides, highBid, ...view } = game;
   const pending = highBid && { ...highBid, attempt: roundEvents[highBid.round].length };
   return {
     ...view,
     currency: game.currency ?? DEFAULT_CURRENCY,
     highBid: pending,
     canChooseMode: canChooseMode(game),
+    hasGameLog: Boolean(game.logs?.length),
     recordedRounds: Object.keys(roundEvents).map(Number),
     canSubstitute: canSubstitute(game),
   };
@@ -618,6 +651,28 @@ export function paymentTransfers(balances) {
     }
   }
   return transfers;
+}
+
+function settlementOptions(game) {
+  const transfersDue = paymentTransfers(game.balanceUnits);
+  const pairs = Object.entries(game.botTransferUnits ?? {});
+  if (!pairs.length) return { transfersDue };
+
+  // Undo each unpaid bot transfer in integer units. A bot can have a zero
+  // balance overall and still have debts to and from different people.
+  const people = Object.fromEntries(Object.entries(game.balanceUnits).map(([id, units]) => [id, BigInt(units)]));
+  const botTransfers = pairs.map(([pair, net]) => {
+    const [a, b] = pair.split(":");
+    people[a] += BigInt(net);
+    people[b] -= BigInt(net);
+    const [from, to] = net > 0 ? [a, b] : [b, a];
+    return { from, to, amount: balanceFromUnits(Math.abs(net)) };
+  });
+  for (const id of Object.keys(people)) {
+    people[id] = Number(people[id]);
+    assert(Number.isSafeInteger(people[id]), 409, "Balance limit reached.");
+  }
+  return { transfersDue, transfersWithoutBots: paymentTransfers(people), botTransfers };
 }
 
 export function getSummary(game) {
@@ -648,7 +703,7 @@ export function getSummary(game) {
     ...(lastSide && { latestSide: {
       displayNumber: lastSide.displayNumber, payouts: lastSide.payouts,
     } }),
-    transfersDue: paymentTransfers(game.balanceUnits),
+    ...settlementOptions(game),
     scoredPlayerIds: [...new Set(Object.values(game.roundData).flatMap(({ bids }) => Object.keys(bids)))],
     regularPayouts,
     pendingTie,
