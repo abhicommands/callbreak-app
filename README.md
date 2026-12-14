@@ -42,7 +42,7 @@ To check the two bundles locally, run `npm run deploy:check -- --env ""` and `np
 
 ### One-time production reset
 
-Production uses the SQLite-backed `MatchLedger` namespace starting with `v10-match-ledger`. The previous `GroupLedger` class stays unbound during the switch. Verify the fresh binding before deleting the old namespace. Keep historical migration tags in place. Future releases preserve current data. The separate `--env preview` Worker continues using its original `Ledger` namespace. Cloudflare branch previews have isolated storage.
+Production uses the SQLite-backed `MatchLedger` namespace starting with `v10-match-ledger`. After the switch, `v11-retire-group-ledger` deletes the previous `GroupLedger` namespace with its tables, ledgers and sessions. Keep historical migration tags in place. Future releases preserve current data. The separate `--env preview` Worker continues using its original `Ledger` namespace. Cloudflare branch previews have isolated storage.
 
 ## One link for the group
 

@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "callbreak-app",
-  "main": "worker/transition.ts",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-11-24",
   "vars": { "BOT_ROLLOUT": "strategy" },
   "workers_dev": true,
@@ -24,7 +24,8 @@
     { "tag": "v7-retire-game-ledger", "deleted_classes": ["GameLedger"] },
     { "tag": "v8-group-ledger", "new_sqlite_classes": ["GroupLedger"] },
     { "tag": "v9-retire-table-ledger", "deleted_classes": ["TableLedger"] },
-    { "tag": "v10-match-ledger", "new_sqlite_classes": ["MatchLedger"] }
+    { "tag": "v10-match-ledger", "new_sqlite_classes": ["MatchLedger"] },
+    { "tag": "v11-retire-group-ledger", "deleted_classes": ["GroupLedger"] }
   ],
   "previews": {
     "durable_objects": {

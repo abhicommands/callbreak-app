@@ -5,7 +5,7 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 ## Integrated milestones
 
 - Game logs and JSON share each seat's tricks won and bid. Exact-nine awards include the bids and points even with four humans. Side games retain their original bidding order. Online starts, replays and rematches reject deal options from the client.
-- Production switches to fresh SQLite storage in `v10-match-ledger`. Verify that the previous lobby, ledger and history are absent before retiring the unbound `GroupLedger` class. The separate preview Worker retains its `Ledger` binding.
+- Production switched to fresh SQLite storage in `v10-match-ledger`. The previous test lobby, ledger and history each changed from HTTP 200 to 404. The subsequent `v11-retire-group-ledger` migration deletes the unbound `GroupLedger` class. The separate preview Worker retains its `Ledger` binding.
 - The in-game gear holds personal tap, sound, music and appearance settings. New tables use the nine rule without a setup field. Changing timers or payouts preserves an existing table's minimum.
 - Bots compare calls and cards against varied opponent styles, account for the regular deal replay after high calls, and protect guaranteed first place in small endgames. [The strategy guide](BOT_STRATEGY.md) includes worked hands and the results of 1,160 mixed games and 200 all-bot games.
 - Smart bots infer unseen cards from public play, compare bids and legal moves against projected standings and payouts, and search the last two tricks. The game log and JSON export show explanations after completed deals. Accepted online totals of exactly nine auto-award bid + 0.1 in rounds 1–4.
@@ -23,6 +23,8 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 - The mobile table supports dark, light and green themes, individual sound and tap preferences, bounded swipes and animated seat changes. Direct reactions animate between players. The host can enable the optional played-card counter, which starts off.
 
 ## Verification and limits
+
+The game log release passed 63 quick tests, lint, TypeScript, both Wrangler dry runs and six targeted Android Chromium and iPhone WebKit cases. Tests compare the displayed counts to public trick winners and exported bids, cover human-only automatic awards, and reject client-supplied deal options and online results. Production bundle inspection found no test imports.
 
 The opponent and settings update passed 61 quick tests, the extended bot Worker scenario, lint, TypeScript and both Wrangler dry runs. All 22 mobile browser cases passed across Android Chromium and iPhone WebKit profiles. The comparison used scripted opponents and simulated balances. No production games were read.
 
