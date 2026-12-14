@@ -1,18 +1,16 @@
-import { awardsNine, HIGH_BID_MINIMUM } from "./gameService.js";
+import { awardsNine, HIGH_BID_MINIMUM, highestBidder, sideGamePayout } from "./gameService.js";
 import { minimumCall, onlineMinimum } from "./tableSettings.js";
 import { legalCards, nextSeat } from "./callbreakCards.js";
-import { estimate, seats, worlds } from "./botInference.js";
-import { endgame, evaluate, outcome, policy, publicState, rollout } from "./botSearch.js";
+import { estimate, forecastBid, seats, worlds } from "./botInference.js";
+import { endgame, evaluate, outcome, policy, positionValue, publicState, rollout } from "./botSearch.js";
 
 export { possibleOwners } from "./botInference.js";
 
 const clamp = (low, value, high) => Math.min(high, Math.max(low, value));
 const percent = p => Math.round(100 * p) + "%";
-const otherTarget = (view, hands, i) => view.bids[i] ??
-  clamp(1, Math.round(estimate(hands[i]) - .55 - (view.habits?.[i] ?? 0)), 7);
 
 function choose(options, samples, explain) {
-  const [best, second] = options.sort((a, b) => b.utility - a.utility);
+  const [best, second] = options.sort((a, b) => (b.secure ?? 0) - (a.secure ?? 0) || b.utility - a.utility);
   return { value: best.value, samples, reason: explain(best, second),
     ...(second && { alternative: second.value }) };
 }
@@ -35,58 +33,81 @@ export function decideBid(view) {
   const deals = worlds(view, 36);
   const weight = deals.reduce((sum, d) => sum + d.weight, 0);
   const potential = estimate(hand);
-  // Normal calls must compete with an 8+ call only if this seat can
-  // actually take over. A tied high bid belongs to the earlier caller.
-  const results = deals.map(world => {
-    const targets = seats.map(i => otherTarget(view, world.hands, i));
-    const { wins } = rollout(view, world, initial, first, targets);
-    const solo = potential >= 4.3 || wins[seat] >= 6
-      ? rollout(view, world, initial, seat, targets, { bidder: seat }).wins[seat] : wins[seat];
-    return { wins, solo, targets, weight: world.weight / weight };
-  });
+  // Compare bids on identical hidden hands and opponent styles. Changing
+  // the target changes when a player can afford to stop fighting for tricks.
+  const scenarios = deals.map(world => ({
+    world, w: world.weight / weight,
+    targets: seats.map(i => i === seat ? 0 : bids[i] ?? forecastBid(world.hands[i], world.styles[i], view.habits?.[i])),
+  }));
+  const replay = positionValue(view)[seat];
+  const pool = sideGamePayout(view, HIGH_BID_MINIMUM).total;
+  const doubled = sideGamePayout(view, 10).total;
+  const stake = bid => pool ? (bid >= 10 ? doubled : pool) / pool : 0;
+  const preferred = clamp(1, Math.round(potential - .55), 7);
+  const order = seats.map(i => (first + i) % 4);
   const options = [];
   for (let bid = forced; bid <= 13; bid++) {
     const highCall = bid >= HIGH_BID_MINIMUM;
-    if (highCall && view.weights.every(weight => weight === 0) && bid !== forced) continue;
+    if (highCall && !pool && bid !== forced) continue;
+    // At a given payout level only the smallest winning bid is useful.
     if (highCall && (bid <= high || (bid > 8 && bid !== 10 && bid !== high + 1 && bid !== forced))) continue;
-    const entry = { value: bid, utility: 0, made: 0, award: 0, highCall };
-    for (const scenario of results) {
-      const { wins, targets, solo, weight: w } = scenario;
+    const entry = { value: bid, utility: 0, made: 0, award: 0, defending: 0, highCall };
+    for (const scenario of scenarios) {
+      const { world, targets, w } = scenario;
       targets[seat] = bid;
       const total = targets[0] + targets[1] + targets[2] + targets[3];
-      if (highCall) {
-        if (solo >= bid) entry.made += w;
-      } else {
-        // The dealer must cover any shortfall, even with a weak hand.
-        const shortfall = !last && total < minimumBid ? minimumBid - total : 0;
-        const projected = shortfall ? targets.slice() : targets;
-        if (shortfall) projected[view.dealer] += shortfall;
-        const award = awardsNine(round, total + shortfall, minimumBid);
-        if (award) entry.award += w;
-        if (award || wins[seat] >= bid) entry.made += w;
-        entry.utility += w * evaluate(view, projected, wins, award)[seat];
+      const shortfall = !last ? Math.max(0, minimumBid - total) : 0;
+      const projected = shortfall ? targets.slice() : targets;
+      if (shortfall) projected[view.dealer] += shortfall;
+      // Respect the actual bidding order, including a later rival who
+      // might take over. Tied high bids belong to the first caller.
+      const caller = highestBidder(order, i => projected[i]);
+      if (caller === seat) {
+        scenario.solo ??= rollout(view, world, initial, seat, projected, { bidder: seat }).wins[seat];
+        if (scenario.solo >= bid) entry.made += w;
+        continue;
       }
+      if (caller !== undefined) {
+        const target = projected[caller];
+        scenario.defense ??= rollout(view, world, initial, caller, projected, { bidder: caller }).wins[caller];
+        entry.defending += w;
+        entry.utility += w * (replay + (scenario.defense < target ? 1 : -1) * stake(target) * 16 / 3);
+        continue;
+      }
+      const award = awardsNine(round, total + shortfall, minimumBid);
+      if (award) {
+        entry.award += w;
+        entry.made += w;
+        entry.utility += w * evaluate(view, projected, view.wins, true)[seat];
+        continue;
+      }
+      // A missed target means the bot needed tricks throughout the
+      // simulation. Higher targets then produce the same line of play
+      // unless a later bidder's obligation also changed.
+      const dealerTarget = last ? 0 : projected[view.dealer];
+      if (!scenario.missed || scenario.dealerTarget !== dealerTarget) {
+        scenario.wins = rollout(view, world, initial, first, projected).wins;
+        scenario.dealerTarget = dealerTarget;
+        scenario.missed = scenario.wins[seat] < bid;
+      }
+      if (scenario.wins[seat] >= bid) entry.made += w;
+      entry.utility += w * evaluate(view, projected, scenario.wins)[seat];
     }
+    const exposure = Math.max(0, 1 - entry.defending);
     if (highCall) {
-      // High calls replay the regular deal. Compare the incremental side
-      // pool (double at 10) against the risk of paying all three opponents.
-      const factor = bid >= 10 ? 2 : 1;
-      const chance = (entry.made * results.length + 1) / (results.length + 3);
-      entry.utility = (2 * chance - 1) * factor * 12 - 1.2;
+      const chance = (entry.made * scenarios.length + 1) / (exposure * scenarios.length + 3);
       if (chance < .64 && bid !== forced) continue;
+      entry.utility += exposure * (replay + (2 * chance - 1) * stake(bid) * 16 - 1.2);
+    } else if (high >= HIGH_BID_MINIMUM) {
+      entry.utility -= .05 * Math.abs(bid - preferred);
     } else {
-      entry.utility -= (1 - entry.award) * .15 * Math.max(0, bid - potential);
+      entry.utility -= Math.max(0, exposure - entry.award) * .15 * Math.max(0, bid - potential);
     }
+    if (exposure) entry.made /= exposure;
     options.push(entry);
   }
   if (!options.length || !deals.length) {
     return { value: forced, samples: 0, reason: "Raised the call to meet the combined minimum." };
-  }
-  // With another high caller, regular bids carry no score. Do not fight
-  // them with a more expensive call unless its side-game EV is favorable.
-  if (high >= HIGH_BID_MINIMUM) {
-    const preferred = clamp(1, Math.round(potential - .55), 7);
-    for (const option of options) if (!option.highCall) option.utility = -.05 * Math.abs(option.value - preferred);
   }
   return choose(options, deals.length, best => {
     if (last && awardsNine(round, opponents + best.value, minimumBid)) {
@@ -105,6 +126,9 @@ export function decideBid(view) {
 
 function describe(view, best, second) {
   const { seat, side, bids, wins, round } = view;
+  if (best.secure && !second.secure) {
+    return "This locks in first place against every legal reply in every remaining layout. The alternative leaves a chance to lose or tie.";
+  }
   if (side) {
     const chance = best.made[side.bidder];
     const offense = side.bidder === seat;
@@ -141,11 +165,14 @@ export function decidePlay(view) {
   const state = publicState(view);
   const preferred = policy(hand, legal, trick, seat, state, view.wins[seat] < bids[seat], side);
   if (view.fastPolicy) return { value: preferred, samples: 0, reason: "Compared suit control and the cost of the legal cards." };
-  const exact = hand.length <= 2;
-  // Common layouts across candidates keep comparisons fair. Cap both
-  // layouts and total simulated plays. Two cards left has at most 90 layouts.
-  const limit = exact ? 90 : clamp(10, Math.floor(1200 / (hand.length * legal.length)), 44);
+  // Use the same layouts across all cards. With two tricks remaining,
+  // at most 90 layouts and 2^4 play orders per layout are possible.
+  const limit = hand.length <= 2 ? 90 : clamp(18, Math.floor(1800 / (hand.length * legal.length)), 44);
   const deals = worlds(view, limit);
+  // Extend the search to three tricks when every layout fits the same
+  // bound. The bot has two cards after its move, opponents have 2 or 3.
+  const exact = hand.length <= 2 || (hand.length === 3 && deals.length < limit &&
+    deals.length * legal.length * 2 * 6 ** 3 / 3 ** trick.length <= 90 * 2 ** 4);
   if (!deals.length) return { value: preferred, samples: 0, reason: "Incomplete history. Used suit control and the cost of the legal cards." };
   const total = deals.reduce((sum, d) => sum + d.weight, 0);
   const cache = new Map();
@@ -158,9 +185,16 @@ export function decidePlay(view) {
     }
     return cache.get(key);
   }
-  const score = wins => result(wins).values;
   const options = legal.map(card => {
-    const option = { value: card, utility: card === preferred ? .00001 : 0, made: [0, 0, 0, 0], take: 0, lead: 0 };
+    const option = { value: card, utility: card === preferred ? .00001 : 0, made: [0, 0, 0, 0], take: 0, lead: 0,
+      secure: exact && view.round === 5 && !side && !view.rosterChanged };
+    // endgame visits every leaf, including replies its model regards as
+    // mistakes. Never call a sampled or merely likely first place certain.
+    function score(wins) {
+      const state = result(wins);
+      if (state.share !== 1) option.secure = false;
+      return state.values;
+    }
     for (const world of deals) {
       const w = world.weight / total;
       const { wins, firstWinner } = exact ? endgame(view, world, card, score) :

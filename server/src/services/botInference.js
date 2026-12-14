@@ -90,6 +90,25 @@ export function estimate(hand) {
   return tricks + Math.max(0, counts.S - 3) * .44 + Math.min(short, counts.S) * .3;
 }
 
+export function playStyle(seed) {
+  const profile = seed & 15;
+  if (profile < 9) return "balanced";
+  if (profile < 12) return "cautious";
+  return profile < 15 ? "aggressive" : "unpredictable";
+}
+
+// An unknown bid is a prediction about a simulated hand. Allow an
+// occasional outlier anywhere in the bidding range, even a high call.
+export function forecastBid(hand, seed, habit = 0) {
+  const style = playStyle(seed);
+  if (style === "unpredictable") {
+    const upper = (seed >>> 4) % 8 === 0 ? 13 : 6;
+    return 1 + (seed >>> 8) % upper;
+  }
+  const margin = style === "cautious" ? .95 : style === "aggressive" ? .15 : .55;
+  return Math.max(1, Math.min(13, Math.round(estimate(hand) - margin - habit)));
+}
+
 function likelihood(view, hands, shown) {
   let penalty = 0;
   for (const i of seats) {
@@ -172,6 +191,11 @@ export function worlds(view, limit) {
       remaining[i] = hands[i].length;
       hands[i].length = 0;
     }
+  }
+  // Sample a style per opponent, after card assignment. Reuse it across
+  // every candidate for a fair comparison. Zero is the bot's own policy.
+  for (const world of results) {
+    world.styles = seats.map(i => i === view.seat ? 0 : (random() * 0x100000000) >>> 0 || 1);
   }
   return results;
 }

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { legalCards, winningPlay } from "../server/src/services/callbreakCards.js";
+import { forecastBid, worlds } from "../server/src/services/botInference.js";
+import { publicState, rollout } from "../server/src/services/botSearch.js";
 import { decideBid, decidePlay, possibleOwners } from "../server/src/services/tableBots.js";
+import { calcPoints } from "../server/src/utils/gameLogic.js";
 
 const ranks = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
 const deck = ["S", "H", "C", "D"].flatMap(suit => ranks.map(rank => suit + rank));
@@ -117,17 +120,21 @@ test("a forced overtrump and a deliberately lost trick remain legal and are expl
   assert.ok(play.reason.length > 0);
 });
 
-test("the same two-card endgame changes with the standings once the bot is safe", () => {
-  // Eleven complete tricks in play order, with the leader in the first column.
-  const tricks = [
-    "2 S6 S7 S9 SJ", "1 H2 H5 H7 H10", "0 C8 SQ C10 C3", "1 H3 HJ H4 HA",
-    "0 C5 SA C2 C4", "1 D3 D8 D10 D4", "3 D2 D5 D6 D9", "2 CJ CK C9 H6",
-    "3 DQ D7 DK S8", "2 C7 CA C6 H8", "3 DA S3 DJ S10",
-  ].map(row => {
+function playedTricks(rows) {
+  // Complete tricks in play order, with the leader in the first column.
+  return rows.map(row => {
     const [lead, ...cards] = row.split(" ");
     const plays = cards.map((card, n) => ({ card, seat: (Number(lead) + n) % 4 }));
     return { plays, winner: winningPlay(plays).seat };
   });
+}
+
+test("the same two-card endgame changes with the standings once the bot is safe", () => {
+  const tricks = playedTricks([
+    "2 S6 S7 S9 SJ", "1 H2 H5 H7 H10", "0 C8 SQ C10 C3", "1 H3 HJ H4 HA",
+    "0 C5 SA C2 C4", "1 D3 D8 D10 D4", "3 D2 D5 D6 D9", "2 CJ CK C9 H6",
+    "3 DQ D7 DK S8", "2 C7 CA C6 H8", "3 DA S3 DJ S10",
+  ]);
   const wins = [0, 0, 0, 0];
   for (const trick of tricks) wins[trick.winner]++;
   assert.deepEqual(wins, [2, 3, 3, 3]);
@@ -143,6 +150,89 @@ test("the same two-card endgame changes with the standings once the bot is safe"
   assert.equal(pressure.value, "S5");
   assert.equal(protectLead.value, "S2");
   assert.match(protectLead.reason, /first-place/);
+});
+
+test("the bot protects an outright win against every reply even if it misses its own bid", () => {
+  const tricks = playedTricks([
+    "3 C2 C10 CA C7", "1 H2 H10 H3 H7", "2 H5 S3 H8 H4", "3 C4 C9 C8 S2",
+    "2 H9 S5 SQ H6", "0 C3 S6 S7 C5", "2 S4 S9 SK SA", "1 D4 DA D10 D3",
+    "2 D9 SJ D5 D8", "3 C6 D6 HJ S8", "2 S10 CJ D7 HQ",
+  ]);
+  const view = base({ round: 5, dealer: 2, hand: ["DJ", "DK"], tricks, wins: [1, 2, 6, 2],
+    bids: [3, 3, 3, 3], trick: [{ seat: 2, card: "D2" }, { seat: 3, card: "CQ" }],
+    totals: [12, 11, 2, 2], previousPoints: [[4, 3, 3, 2], [2, 3, 3, 3], [4, -4, 5, -3], [-4, 4, -4, 6]] });
+  const choice = decidePlay(view);
+  assert.equal(choice.value, "DK");
+  assert.equal(choice.alternative, "DJ");
+  assert.equal(choice.samples, 3);
+  assert.match(choice.reason, /locks in first/);
+  // Independently play out the three possible deals. The queen is the
+  // only missing diamond and the fourth player must follow when able.
+  const outcomes = { DK: new Set(), DJ: new Set() };
+  for (const hidden of ["DQ", "HK", "HA"]) {
+    const rival = ["DQ", "HK", "HA"].filter(card => card !== hidden);
+    for (const card of view.hand) {
+      const trick = [...view.trick, { seat: 0, card }];
+      for (const reply of legalCards(rival, trick)) {
+        const wins = view.wins.slice();
+        const leader = winningPlay([...trick, { seat: 1, card: reply }]).seat;
+        wins[leader]++;
+        const last = [view.hand.find(c => c !== card), rival.find(c => c !== reply), hidden, "CK"];
+        const plays = last.map((_, i) => ({ seat: (leader + i) % 4, card: last[(leader + i) % 4] }));
+        wins[winningPlay(plays).seat]++;
+        const scores = wins.map((n, i) => view.totals[i] + calcPoints(view.bids[i], n));
+        outcomes[card].add(scores[0] > Math.max(...scores.slice(1)) ? "win" : "lose");
+        if (card === "DK" && wins[0] < 3) outcomes.DK.add("missed bid");
+      }
+    }
+  }
+  assert.deepEqual(outcomes.DK, new Set(["win", "missed bid"]));
+  assert.ok(outcomes.DJ.has("lose"));
+});
+
+test("with three cards left and four feasible layouts the bot can prove a win by saving the ten of spades", () => {
+  const tricks = playedTricks([
+    "1 C2 C4 C6 C8", "0 H4 H6 H8 S5", "3 C3 C5 C7 CJ", "2 D2 D3 D5 D6",
+    "1 H2 H3 S9 H5", "3 D7 D8 D10 DJ", "2 CQ CK C9 S2", "1 D4 S3 D9 DQ",
+    "2 HQ SJ HJ H7", "3 C10 SQ H9 SK",
+  ]);
+  const view = base({ seat: 1, round: 5, dealer: 0, hand: ["H10", "S6", "S10"], tricks,
+    wins: [1, 2, 4, 3], bids: [3, 3, 3, 3], totals: [2, 12, 11, 2],
+    previousPoints: [[4, -4, 5, -3], [4, 3, 3, 2], [2, 3, 3, 3], [-4, 4, -4, 6]],
+    trick: [{ seat: 2, card: "S4" }, { seat: 3, card: "SA" }, { seat: 0, card: "HK" }] });
+  const choice = decidePlay(view);
+  assert.equal(choice.value, "S6");
+  assert.equal(choice.samples, 4);
+  assert.match(choice.reason, /locks in first/);
+  assert.doesNotMatch(decidePlay({ ...view, rosterChanged: true }).reason, /locks in first/);
+});
+
+test("a high call retains the regular-game lead when comparing the double pool to a normal bid", () => {
+  const view = base({ seat: 3, dealer: 1, round: 5, hand: deck.filter(card => card[0] === "S"),
+    previousPoints: [[3, 3, 3, 2], [3, 3, 2, 3], [3, 3, 3, 3], [4, 4, 5, 5]],
+    totals: [11, 11, 12, 18], bids: [null, null, 3, null] });
+  const bid = decideBid(view);
+  assert.equal(bid.value, 10);
+  assert.match(bid.reason, /double pool/);
+  assert.equal(decideBid({ ...view, dealer: 3, bids: [3, 2, 10, null] }).value, 11,
+    "matching an earlier ten would leave that player in control");
+});
+
+test("simulated rivals may take either legal line with identical cards while the bot stays deterministic", () => {
+  const samples = worlds(base(), 36);
+  assert.deepEqual(samples, worlds(base(), 36));
+  assert.ok(samples.every(world => world.styles[0] === 0 && world.styles.slice(1).every(Boolean)));
+  const calls = new Set(Array.from({ length: 4096 }, (_, seed) => forecastBid(base().hand, seed)));
+  assert.deepEqual(calls, new Set(Array.from({ length: 13 }, (_, i) => i + 1)));
+  const view = base({ hand: ["H7", "SA"], bids: [3, 3, 3, 3] });
+  const hands = [view.hand, ["H8", "HA"], ["H10", "S2"], ["H2", "H3"]];
+  const winners = new Set();
+  for (let seed = 1; seed <= 128; seed++) {
+    const world = { hands, styles: [0, seed, 0, 0] };
+    const play = rollout(view, world, publicState(view), 0, view.bids, null, "H7");
+    winners.add(play.firstWinner);
+  }
+  assert.deepEqual(winners, new Set([1, 2]), "the rival can cash the ace or play low and lose to the ten");
 });
 
 test("bots avoid voluntary high calls with no side pool and can finish on the rollback policy", () => {

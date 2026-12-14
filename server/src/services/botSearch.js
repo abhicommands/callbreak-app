@@ -1,6 +1,6 @@
 import { calcPoints, settlementPriority } from "../utils/gameLogic.js";
 import { DECK, legalCards, nextSeat, playPriority, winningPlay } from "./callbreakCards.js";
-import { seats } from "./botInference.js";
+import { playStyle, seats } from "./botInference.js";
 
 // The hot loop simulates thousands of moves per lead. Pack a card as a
 // suit and rank in two nibbles, and track the outstanding ranks as bits.
@@ -24,10 +24,23 @@ export function publicState(view) {
   return { left, missing, lead, winner: winner?.seat ?? -1, best: winner ? power(code[winner.card], lead) : -1 };
 }
 
+// Repeatable variations from public observations. A player has a consistent
+// style but may occasionally choose any legal card, even with a safe winner.
+function mix(value) {
+  value = Math.imul(value ^ (value >>> 16), 0x7feb352d);
+  value = Math.imul(value ^ (value >>> 15), 0x846ca68b);
+  return (value ^ (value >>> 16)) >>> 0;
+}
+
 // The policy sees only the simulated player's own cards and the simulated
 // public table. It cannot inspect who actually holds a missing ace.
-function pick(hand, seat, left, missing, count, lead, best, need, caller) {
+function pick(hand, seat, left, missing, count, lead, best, need, caller, style = 0) {
   if (hand.length === 1) return 0;
+  const profile = playStyle(style);
+  const conserve = profile === "cautious";
+  const attack = profile === "aggressive";
+  const salt = style && mix(style ^ hand.length);
+  const surprise = style && (salt & 255) < (profile === "unpredictable" ? 100 : 8);
   let frequencies = 0;
   for (const card of hand) frequencies += 1 << (4 * (card >> 4));
   const trumps = frequencies & 15;
@@ -45,13 +58,18 @@ function pick(hand, seat, left, missing, count, lead, best, need, caller) {
     const cost = suit === 0 ? rank + 16 : rank;
     const single = (frequencies >> (4 * suit) & 15) === 1;
     let score;
-    if (!count) {
+    if (surprise) {
+      // Priority above still enforces follow, cut and overtake.
+      score = mix(salt ^ card);
+    } else if (!count) {
       const exposed = suit && (missing[suit] & ~missing[0] & ~(1 << seat));
-      const draw = !suit && (trumps >= 4 || caller === seat);
+      const draw = !suit && (trumps >= (attack ? 3 : 4) || caller === seat);
       if (master && !exposed) score = 35 + (draw ? 8 : !suit ? -8 : 0) - (!need ? 6 : 0);
+      else if (attack && draw && need) score = rank;
       else score = (single && trumps ? 8 : 0) - cost - (exposed ? 10 : 0);
     } else if (winning) {
-      score = master && need && count < 3 && suit ? 15 : -cost;
+      if (attack && count < 3 && need) score = rank;
+      else score = !conserve && master && need && count < 3 && suit ? 15 : -cost;
     } else {
       score = -cost - (master ? 12 : 0) + (single && suit && trumps ? 5 : 0);
     }
@@ -82,7 +100,7 @@ export function rollout(view, world, initial, first, bidTargets, side, card) {
   while (hands[seat].length) {
     const hand = hands[seat];
     const need = side ? caller === seat || caller === winner || !count : wins[seat] < bidTargets[seat];
-    const index = card ? hand.indexOf(code[card]) : pick(hand, seat, left, missing, count, lead, best, need, caller);
+    const index = card ? hand.indexOf(code[card]) : pick(hand, seat, left, missing, count, lead, best, need, caller, world.styles[seat]);
     card = undefined;
     const move = hand[index];
     hand[index] = hand[hand.length - 1];
@@ -112,9 +130,15 @@ export function rollout(view, world, initial, first, bidTargets, side, card) {
 // dominate, including the two house-rule combinations and split first.
 export function evaluate(view, bids, wins, auto = false, leaders) {
   const points = seats.map(i => auto ? bids[i] + .1 : calcPoints(bids[i], wins[i]));
+  return positionValue(view, points, leaders);
+}
+
+// A side game keeps the current position and replays the regular deal.
+// Its incremental value must be compared from the same starting scores.
+export function positionValue(view, points = [0, 0, 0, 0], leaders) {
   const totals = points.map((p, i) => Math.round((p + view.totals[i]) * 10) / 10);
   const final = view.round === 5;
-  const priority = seats.map(i => final && view.previousPoints[i].length === 4
+  const priority = seats.map(i => final && points[i] !== 0 && view.previousPoints[i].length === 4
     ? settlementPriority([...view.previousPoints[i], points[i]]) : 0);
   const order = seats.toSorted((i, j) => priority[j] - priority[i] || totals[j] - totals[i]);
   const top = order[0];
@@ -154,7 +178,7 @@ export function outcome(view, bids, wins, leaders) {
     (i === bidder ? 1 : -1) * wins[bidder] * .02);
 }
 
-// For each feasible last-two-trick layout, search all remaining legal
+// For each feasible endgame layout, search all remaining legal
 // responses. Each seat chooses its own best outcome, including in side play.
 export function endgame(view, world, card, score) {
   const hands = world.hands.map(hand => hand.slice());

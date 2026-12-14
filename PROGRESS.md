@@ -4,6 +4,8 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 ## Integrated milestones
 
+- The in-game gear holds personal tap, sound, music and appearance settings. New tables use the nine rule without a setup field. Changing timers or payouts preserves an existing table's minimum.
+- Bots compare calls and cards against varied opponent styles, account for the regular deal replay after high calls, and protect guaranteed first place in small endgames. [The strategy guide](BOT_STRATEGY.md) includes worked hands and the results of 1,160 mixed games and 200 all-bot games.
 - Smart bots infer unseen cards from public play, compare bids and legal moves against projected standings and payouts, and search the last two tricks. The game log and JSON export show explanations after completed deals. Accepted online totals of exactly nine auto-award bid + 0.1 in rounds 1–4.
 - New bot games post balances. **Settle without bots** removes unpaid bot obligations before netting human payments and records the waiver. Existing practice games stay score-only. Set the production Worker variable `BOT_ROLLOUT` to `practice` to suspend search and start future bot games in practice mode without dropping newer ledger events.
 
@@ -19,6 +21,8 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 - The mobile table supports dark, light and green themes, individual sound and tap preferences, bounded swipes and animated seat changes. Direct reactions animate between players. The host can enable the optional played-card counter, which starts off.
 
 ## Verification and limits
+
+The opponent and settings update passed 61 quick tests, the extended bot Worker scenario, lint, TypeScript and both Wrangler dry runs. All 22 mobile browser cases passed across Android Chromium and iPhone WebKit profiles. The comparison used scripted opponents and simulated balances. No production games were read.
 
 The bot release passed lint, TypeScript, the quick suite, all eight extended scenarios across parallel runs, both Wrangler dry runs and 22 browser cases across Android Chromium and iPhone WebKit profiles. Tests cover exact-nine awards, card tracking, standings-sensitive decisions, human-only settlement, backup replay and the practice rollback. In a local comparison over 40 fixed deals played twice with seats swapped, the bots made 115 of 160 three-trick calls versus 98 for the previous policy. This isolates card play with fixed bids.
 
