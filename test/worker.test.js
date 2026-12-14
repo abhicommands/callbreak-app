@@ -30,6 +30,9 @@ test("the Worker authorizes, commits, broadcasts, restores, and survives a resta
     const response = await fetch(`${worker.origin}/api/ledger/${seriesId}/${endpoint}`, {
       method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body),
     });
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(response.headers.get("cross-origin-resource-policy"), "same-origin");
     const raw = await response.text();
     assert.ok(!raw.includes(editor) && !raw.includes(recovery), "Credentials must stay out of responses");
     return { status: response.status, data: JSON.parse(raw) };

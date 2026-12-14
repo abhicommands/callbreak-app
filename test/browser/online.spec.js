@@ -312,6 +312,7 @@ test("an online ledger backup displays archived scores and the carried balance",
         actuals: { 1: 4, 2: 4, 3: 3, 4: 2 } });
     }
     record("next-online-game", { players: [...players].reverse(), startDealerIndex: 1 });
+    record("award-online-round", { round: 1, players: [...players].reverse(), bids: { 1: 3, 2: 2, 3: 2, 4: 2 } });
     const response = await fetch(`${worker.origin}/api/ledger/${id}/setup`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${hex(32)}`, "Idempotency-Key": randomUUID() },
@@ -321,6 +322,12 @@ test("an online ledger backup displays archived scores and the carried balance",
     expect(response.status).toBe(201);
     await page.goto(`${worker.origin}/ledger/${id}`);
     await expect(page.getByRole("heading", { name: "Game 2 · Friday" })).toBeVisible();
+    await page.getByRole("button", { name: "Game Log", exact: true }).tap();
+    const award = page.getByRole("table", { name: "Round 1 auto-award" });
+    await expect(award.getByRole("rowheader")).toHaveText([...names].reverse());
+    await expect(award.getByRole("row", { name: /Maya/ }).getByRole("cell")).toHaveText(["3", "3.1"]);
+    await expect(page.getByRole("dialog").locator(".record-card")).toHaveCount(0);
+    await page.getByRole("button", { name: "Close game log" }).tap();
     await page.getByRole("button", { name: "Balances", exact: true }).click();
     await expect(page.getByRole("row", { name: /Maya.*\$30.0/ }).first()).toBeVisible();
     await page.getByRole("button", { name: "Game history", exact: true }).tap();

@@ -11,7 +11,7 @@ import {
 } from "../server/src/services/gameService.js";
 import { HttpError, assert } from "../server/src/utils/errors.js";
 import {
-  asObject, backupVerifier, bearer, credential, digest, eventFromExport, failure, json, matches, payloadFor, readJson,
+  asObject, backupVerifier, bearer, credential, digest, eventFromExport, failure, json, jsonHeaders, matches, payloadFor, readJson,
   type Event, type Payload,
 } from "./protocol";
 import { OnlineTable, TABLE_KEY, TABLE_ROUTE } from "./onlineTable";
@@ -382,7 +382,7 @@ export class MatchLedger extends DurableObject<Env> {
         }
       },
     });
-    return new Response(stream, { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+    return new Response(stream, { headers: jsonHeaders });
   }
 
   private writeOnlineLedger(seriesId: string, action: string, payload: Payload, at: number) {

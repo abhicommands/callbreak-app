@@ -115,11 +115,16 @@ export function matches(actual: string, expected: string) {
   return diff === 0;
 }
 
+// Apply the same browser policy to snapshots, errors and streamed backups.
+export const jsonHeaders = {
+  "Content-Type": "application/json",
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Cross-Origin-Resource-Policy": "same-origin",
+};
+
 export function json(data: unknown, status = 200) {
-  return Response.json(data, {
-    status,
-    headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
-  });
+  return Response.json(data, { status, headers: jsonHeaders });
 }
 
 export function failure(error: unknown) {
