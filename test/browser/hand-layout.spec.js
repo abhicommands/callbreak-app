@@ -15,12 +15,15 @@ test("a phone shows 13 recognizable cards in one row, keeps play open for the le
     await expect(page).toHaveURL(/\/ledger\/[a-f0-9]{32}$/);
     const ledgerUrl = page.url();
     await page.getByRole("button", { name: "Play online", exact: true }).tap();
-    await page.getByText("Game settings", { exact: true }).tap();
+    await page.getByText("Timers & payouts", { exact: true }).tap();
+    await expect(page.getByLabel(/Minimum total bid/)).toHaveCount(0);
+    await expect(page.getByText("My settings", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Untimed" }).tap();
     await page.getByRole("button", { name: "Save settings" }).tap();
     await page.getByRole("button", { name: "Fill with bots" }).tap();
     await page.getByText("Table controls", { exact: true }).tap();
     await page.getByRole("button", { name: "Start game" }).tap();
+    await expect(page.getByRole("button", { name: "Table controls" })).toBeVisible();
 
     const hand = page.locator(".match-hand .playing-card");
     await expect(hand).toHaveCount(13);

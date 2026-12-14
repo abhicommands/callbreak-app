@@ -78,7 +78,7 @@ function NextGame({ game, ownerId, busy, start, nextPlayerId }) {
               <option key={m.id} value={m.id}>{m.name} · #{m.id}</option>)}</select></label>)}
         </fieldset>
         <details className="setup-options"><summary>Rules &amp; payouts</summary>
-          <SettingsFields currencyLocked online={mode === "online"} settings={{ ...game.settlementConfig, ...game.pace, ...game.tableOptions, currency: game.currency ?? "USD", minimumBid: game.minimumBid }} />
+          <SettingsFields currencyLocked online={mode === "online"} settings={{ ...game.settlementConfig, ...game.pace, ...game.tableOptions, currency: game.currency ?? "USD" }} />
         </details>
         <button className="ledger-primary" disabled={busy}>Create {mode === "online" ? "online" : "in-person"} game</button>
       </form>

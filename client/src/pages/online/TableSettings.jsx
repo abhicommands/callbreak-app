@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import {
-  CURRENCIES, DEFAULT_CURRENCY, DEFAULT_MINIMUM_BID, onlineMinimum, PACE_OPTIONS, PAYOUT_OPTIONS, payoutAmounts,
+  CURRENCIES, DEFAULT_CURRENCY, PACE_OPTIONS, PAYOUT_OPTIONS, payoutAmounts,
 } from "../../../../server/src/services/tableSettings.js";
 import { payoutLabel } from "./readTableSettings.js";
 
@@ -49,33 +49,30 @@ export function SettingsFields({ settings = {}, online = true, currencyLocked = 
   const [playSeconds, setPlay] = useState(settings.playSeconds ?? PACE_OPTIONS.Standard.playSeconds);
   return (
     <>
-      <fieldset className="table-settings">
-        <legend>{online ? "Game pace" : "Bidding"}</legend>
-        {online && <div className="setting-presets">
+      {online && <fieldset className="table-settings">
+        <legend>Game pace</legend>
+        <div className="setting-presets">
           {Object.entries(PACE_OPTIONS).map(([label, pace]) => (
             <button key={label} type="button" aria-pressed={Number(bidSeconds) === pace.bidSeconds && Number(playSeconds) === pace.playSeconds}
               onClick={() => { setBid(pace.bidSeconds); setPlay(pace.playSeconds); }}>{label}</button>
           ))}
-        </div>}
+        </div>
         <div className="setting-fields">
-          {online && <><label>Seconds to bid<input name="bidSeconds" type="number" inputMode="numeric"
+          <label>Seconds to bid<input name="bidSeconds" type="number" inputMode="numeric"
             value={bidSeconds} onChange={(event) => setBid(event.target.value)} required min={0} max={120} /></label>
           <label>Seconds to play<input name="playSeconds" type="number" inputMode="numeric"
-            value={playSeconds} onChange={(event) => setPlay(event.target.value)} required min={0} max={120} /></label></>}
-          <label>Minimum total bid{online && " (rounds 1–4)"}<input name="minimumBid" type="number" inputMode="numeric"
-            defaultValue={online ? onlineMinimum(settings.minimumBid) : settings.minimumBid ?? DEFAULT_MINIMUM_BID}
-            min={online ? DEFAULT_MINIMUM_BID : 4} max={13} required /></label>
+            value={playSeconds} onChange={(event) => setPlay(event.target.value)} required min={0} max={120} /></label>
         </div>
-        {online && <div className="setting-fields">
+        <div className="setting-fields">
           <input type="hidden" name="showBacks" value={String(settings.showBacks ?? true)} />
           <label className="setup-check" style={{ display: "flex", alignItems: "center", minHeight: 44, gap: 8 }}>
             <input type="checkbox" name="cardCounter" defaultChecked={settings.cardCounter ?? false}
               style={{ width: 22, height: 22, minHeight: 22, accentColor: "var(--action)" }} />
             Card counter
           </label>
-        </div>}
-        {online && <p className="online-muted">Use 0 for an untimed turn. On timeout, the table makes a legal move.</p>}
-      </fieldset>
+        </div>
+        <p className="online-muted">Use 0 for an untimed turn. On timeout, the table makes a legal move.</p>
+      </fieldset>}
       <PayoutFields settings={settings} currencyLocked={currencyLocked} />
     </>
   );
@@ -89,7 +86,6 @@ export function RulesSummary({ settings }) {
   return (
     <dl className="online-rules">
       <div><dt>Pace</dt><dd>{pace} · {duration(settings.bidSeconds)} bid / {duration(settings.playSeconds)} play</dd></div>
-      <div><dt>Minimum bid</dt><dd>{onlineMinimum(settings.minimumBid)} combined · rounds 1–4</dd></div>
       <div><dt>Payouts</dt><dd>{payoutLabel(settings)}</dd></div>
       <div><dt>Card counter</dt><dd>{settings.cardCounter ? "On" : "Off"}</dd></div>
     </dl>

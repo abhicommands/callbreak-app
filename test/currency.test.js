@@ -36,7 +36,8 @@ test("new direct payouts, currency and explicit counter toggles are parsed indep
   const form = new FormData();
   [5, 10, 15].forEach((weight, i) => form.set("weight" + i, weight));
   form.set("currency", "EUR");
-  form.set("minimumBid", 9);
+  assert.equal(readTableSettings(form).minimumBid, 9);
+  assert.equal(readTableSettings(form, 11).minimumBid, 11);
   assert.deepEqual(readPayoutSettings(form), { currency: "EUR", weights: config.weights, stake: 1 });
   assert.equal(readTableSettings(form).cardCounter, undefined);
   form.set("bidSeconds", 0);

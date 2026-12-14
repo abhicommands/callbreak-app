@@ -58,6 +58,7 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     const invite = host.url().replace("/play/", "/ledger/");
     expect(invite).toMatch(/\/ledger\/[a-f0-9]{32}$/);
     await expect(host.getByRole("code")).toHaveText(/[a-f0-9]{32}/);
+    await expect(host.getByLabel(/Minimum total bid/)).toHaveCount(0);
     await expect(host.getByText("$5 / $10 / $15")).toBeVisible();
     await expect(host.getByRole("button", { name: "Start game" })).toBeDisabled();
     for (const [index, guest] of [first, second, third].entries()) {
@@ -68,11 +69,8 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
       await expect(guest.getByText("You · Online")).toBeVisible();
     }
     for (const page of pages) {
-      await page.getByText("My settings", { exact: true }).tap();
-      const confirm = page.getByLabel("Double-tap to play");
-      await expect(confirm).not.toBeChecked();
-      await confirm.check();
-      await page.getByText("My settings", { exact: true }).tap();
+      await expect(page.getByText("My settings", { exact: true })).toHaveCount(0);
+      await expect(page.getByLabel("Double-tap to play")).toHaveCount(0);
     }
     // Force the first shuffle to change both the host and a guest's provisional IDs.
     await host.getByText("Table controls", { exact: true }).tap();
@@ -100,8 +98,11 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
       `.reaction-bubble[data-from="${sourceId}"][data-to="${targetId}"]`)).toHaveText("💋")));
     await host.getByRole("button", { name: "Pause game" }).tap();
     await expect(first.getByText("Paused by Host")).toBeVisible();
-    for (const page of [host, first]) {
+    for (const page of pages) {
       await page.getByRole("button", { name: "Table controls" }).tap();
+      await expect(page.getByRole("dialog", { name: "Table controls" })).toBeVisible();
+      await expect(page.getByLabel("Double-tap to play")).not.toBeChecked();
+      await page.getByLabel("Double-tap to play").check();
       await expect(page.getByLabel("Double-tap to play")).toBeChecked();
       await page.getByRole("button", { name: "Back to game" }).tap();
     }

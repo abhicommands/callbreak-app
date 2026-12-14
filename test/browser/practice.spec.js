@@ -29,8 +29,13 @@ test("practice fits small screens, keeps personal preferences and supports singl
     await button("Play online").tap();
     await expect(page.getByLabel("Invite link", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("code")).toHaveText(/[a-f0-9]{32}/);
-    await page.getByText("Game settings", { exact: true }).tap();
+    await page.getByText("Timers & payouts", { exact: true }).tap();
     await expect(page.getByLabel("Bot pace")).toHaveCount(0);
+    await expect(page.getByLabel(/Minimum total bid/)).toHaveCount(0);
+    await expect(page.getByText("My settings", { exact: true })).toHaveCount(0);
+    for (const label of ["Double-tap to play", "Music", "Sound effects"]) {
+      await expect(page.getByLabel(label, { exact: true })).toHaveCount(0);
+    }
     await page.getByLabel("Seconds to bid").fill("120");
     await page.getByLabel("Seconds to play").fill("120");
     await button("Save settings").tap();
@@ -75,7 +80,9 @@ test("practice fits small screens, keeps personal preferences and supports singl
     await expect(scorecard.locator("tfoot [data-player-id]")).toHaveCount(4);
     await save("standings");
     await button("Close scores").tap();
+    await expect(page.getByLabel("Double-tap to play")).toBeHidden();
     await button("Table controls").tap();
+    await expect(page.getByRole("dialog", { name: "Table controls" })).toBeVisible();
     await expect(page.getByLabel("Double-tap to play")).not.toBeChecked();
     await page.getByRole("dialog", { name: "Table controls" }).getByLabel("Appearance").selectOption("dark");
     await page.getByLabel("Double-tap to play").check();

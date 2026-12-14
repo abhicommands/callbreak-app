@@ -235,11 +235,11 @@ function Room({ tableId }) {
     <main ref={roomRef} onPointerDownCapture={unlockAudio} onClickCapture={unlockAudio} onKeyDownCapture={unlockAudio} data-live={live || undefined} data-expanded={fullscreen || undefined} className={`online-page table-room${inGame ? " online-in-game" : ""}`}>
       <header className="online-header">
         {!inGame && <Link to="/play">Online Callbreak</Link>}
-        {inGame && <button ref={touchButtonRef} className="table-icon menu-toggle" aria-label="Table controls"
+        {inGame && <button ref={touchButtonRef} className="table-icon menu-toggle" aria-label="Table controls" title="Settings and table controls" aria-haspopup="dialog"
           onClick={openMenu}>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 6h4m5 0h9M3 12h10m5 0h3M3 18h4m5 0h9" />
-            <circle cx="9.5" cy="6" r="2.5"/><circle cx="15.5" cy="12" r="2.5"/><circle cx="9.5" cy="18" r="2.5"/>
+          <svg viewBox="0 0 24 24" aria-hidden="true" strokeLinejoin="round">
+            <path d="M10.4 2h3.2l.6 2.3 1.7.7 2.1-1.2 2.2 2.2L19 8.1l.7 1.7 2.3.6v3.2l-2.3.6-.7 1.7 1.2 2.1-2.2 2.2-2.1-1.2-1.7.7-.6 2.3h-3.2l-.6-2.3-1.7-.7L6 20.2 3.8 18 5 15.9l-.7-1.7-2.3-.6v-3.2l2.3-.6L5 8.1 3.8 6 6 3.8 8.1 5l1.7-.7Z" />
+            <circle cx="12" cy="12" r="3.3" />
           </svg>
           <span>Table controls</span>
           {requests > 0 ? <b>{requests}</b> : watching > 0 && <b className="watching">{watching}</b>}
@@ -319,10 +319,10 @@ function Room({ tableId }) {
               </div>
               <RulesSummary settings={view.settings} />
               <details className="table-controls lobby-settings">
-                <summary>Game settings</summary>
+                <summary>Timers &amp; payouts</summary>
                 <form onSubmit={(event) => {
                   event.preventDefault();
-                  command("settings", { value: readTableSettings(new FormData(event.currentTarget)) });
+                  command("settings", { value: readTableSettings(new FormData(event.currentTarget), view.settings?.minimumBid) });
                 }}>
                   <SettingsFields key={JSON.stringify(view.settings)} settings={view.settings} currencyLocked={view.hasLedger} />
                   <button disabled={!ready}>Save settings</button>
@@ -346,8 +346,8 @@ function Room({ tableId }) {
         {inGame && actionError && <p className="online-error" role="alert">{actionError}</p>}
         {spectating && <SpectatorControls view={view} ready={ready} command={command} />}
         {seated && <HandRequests requests={view.handRequests} ready={ready} command={command} />}
+        {inGame && seated && <PlayerSettings preferences={preferences} />}
         {view?.host && view.seats && <TablePeople view={view} ready={ready} command={command} />}
-        {seated && <PlayerSettings preferences={preferences} live={inGame} />}
         {view?.canTakeHost && <button disabled={!ready} onClick={() => command("take-host")}>Take over hosting</button>}
         {!live && view?.sleeping && view.host && <button disabled={!ready} onClick={() => command("resume")}>Resume table</button>}
         {view?.canStartFresh && <form className="online-panel" onSubmit={event => {
