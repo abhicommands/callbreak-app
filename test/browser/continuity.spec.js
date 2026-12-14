@@ -157,17 +157,28 @@ test("one ledger keeps manual and online games, identities, history, and balance
       expect(gameLog.rounds[0].tricks).toHaveLength(13);
       expect(gameLog.rounds[0].tricks.flatMap(({ plays }) => plays)).toHaveLength(52);
       expect(JSON.stringify(gameLog)).not.toMatch(/seriesId|token|credential|balance/i);
+      const checkLogRows = async deal => {
+        const rows = log.getByRole("rowheader");
+        await expect(rows.locator(".log-player-name")).toHaveText(names);
+        await expect(rows.locator(".log-count")).toHaveText(deal.players.map(({ wins, bid }) => `${wins}/${bid}`));
+        for (const player of deal.players) {
+          expect(player.wins).toBe(deal.tricks.filter(trick => trick.winnerSeat === player.seat).length);
+          expect(player.bid).toBe(round === 5 ? 3 : sideRecord.bids[player.id]);
+        }
+      };
+      await checkLogRows(gameLog.rounds.at(-1));
       if (round === 5) {
         const portrait = owner.viewportSize();
         await owner.setViewportSize({ width: 844, height: 390 });
         await expect(log.getByRole("columnheader")).toHaveCount(14);
-        await expect(log.getByRole("rowheader")).toHaveText(names);
+        await expect(log.getByRole("rowheader").locator(".log-player-name")).toHaveText(names);
         if (process.env.TABLE_SCREENSHOTS) await owner.screenshot({
           path: `.tooling/screens/${info.project.name}-round-five.png`, scale: "css",
         });
         await owner.setViewportSize(portrait);
         await log.getByRole("button", { name: "Previous round" }).tap();
         await expect(log.getByRole("table", { name: "Round 4 cards" })).toBeVisible();
+        await checkLogRows(gameLog.rounds[3]);
       }
       await log.getByRole("button", { name: "Close game log" }).tap();
     }

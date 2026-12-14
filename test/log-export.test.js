@@ -26,6 +26,9 @@ test("analytics JSON keeps side games, scores and actual card players separate f
   assert.equal(side.outcome, "LOSS");
   assert.equal(side.rounds[0].tricks[0].plays[0].id, side.callerId);
   assert.equal(side.rounds[0].players[2].bid, 10);
+  assert.deepEqual(side.rounds[0].players.map(p => [p.wins, p.bid]), [[13, 4], [0, 3], [0, 10], [0, 3]]);
+  assert.equal(side.rounds[0].dealerId, "1");
+  assert.deepEqual(side.rounds[0].bidderOrder, ["2", "3", "4", "1"]);
   assert.equal(side.totals, undefined);
 
   for (const round of [1, 2]) {
@@ -41,9 +44,29 @@ test("analytics JSON keeps side games, scores and actual card players separate f
   assert.deepEqual(regular.rounds.map(r => r.round), [1, 2]);
   assert.equal(regular.rounds[0].players[0].id, "1");
   assert.equal(regular.rounds[0].players[0].points, 4.9);
+  assert.deepEqual(regular.rounds[0].players.map(p => [p.wins, p.bid]), [[13, 4], [0, 3], [0, 3], [0, 3]]);
   assert.equal(regular.rounds[0].tricks[1].winnerId, "5");
   assert.equal(regular.rounds[0].tricks[8].plays[0].rank, "10");
   assert.equal(regular.rounds[0].tricks[8].plays[0].suit, "spades");
   assert.equal(regular.totals["2"], -6);
   assert.doesNotMatch(JSON.stringify(regular), /private-|balance|payout|credential|seriesId|token/i);
+});
+
+test("an exact-nine human round exports the awarded points without inventing tricks or wins", () => {
+  const game = createGame("private-invite", {
+    name: "Friends", players: ["A", "B", "C", "D"], weights: [5, 10, 15], mode: "online", rulesVersion: 2,
+  }, 100);
+  const players = game.players;
+  const bids = { 1: 1, 2: 2, 3: 3, 4: 3 };
+  applyCommand(game, "award-online-round", { round: 1, players, bids }, 101);
+  applyCommand(game, "record-online-bids", { round: 2, players, bids: { ...bids, 1: 5 } }, 102);
+  const data = JSON.parse(JSON.stringify(gameLogExport(historyFor(game))));
+  assert.equal(data.rounds.length, 1, "exclude the in-progress round");
+  const [award] = data.rounds;
+  assert.equal(award.autoAward, true);
+  assert.deepEqual(award.tricks, []);
+  assert.deepEqual(award.players.map(p => [p.name, p.wins, p.bid, p.points]),
+    [["A", null, 1, 1.1], ["B", null, 2, 2.1], ["C", null, 3, 3.1], ["D", null, 3, 3.1]]);
+  assert.equal(data.totals["1"], 1.1);
+  assert.doesNotMatch(JSON.stringify(data), /hands|botDecisions|private-/i);
 });

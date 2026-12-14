@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ledgerPath, request } from "../../../api.js";
-import { gameLogExport, suits } from "./gameLogExport.js";
+import { gameLogExport, logPlayers, suits } from "./gameLogExport.js";
 import BotDecisions from "./BotDecisions.jsx";
 import "./gameLogExport.css";
 
@@ -36,6 +36,7 @@ function LogViewer({ record, onClose }) {
   const [index, setIndex] = useState(logs.length - 1);
   const dialog = useRef(null);
   const deal = logs[index];
+  const players = logPlayers(record, deal);
   useEffect(() => {
     const element = dialog.current;
     element.showModal();
@@ -60,15 +61,28 @@ function LogViewer({ record, onClose }) {
       <h3 aria-live="polite">Round {deal.round}</h3>
       <button type="button" aria-label="Next round" disabled={index === logs.length - 1} onClick={() => setIndex(index + 1)}>›</button>
     </nav>
-    {deal.autoAward ? <p className="auto-award-note">Bids totaled 9. Each player received their bid + 0.1 without a trick being played.</p> : <>
+    {deal.autoAward ? <div className="auto-award-note">
+      <p>Bids totaled 9. Everyone received their bid + 0.1 without playing.</p>
+      <table aria-label={"Round " + deal.round + " auto-award"}>
+        <thead><tr><th scope="col">Player</th><th scope="col">Bid</th><th scope="col">Points</th></tr></thead>
+        <tbody>{players.map(({ id, name, bid, points }) => <tr key={id}>
+          <th scope="row">{name}</th><td>{bid}</td><td>{points}</td>
+        </tr>)}</tbody>
+      </table>
+    </div> : <>
       <div className="log-scroll" key={index} tabIndex={0} role="region" aria-label="Cards by trick">
         <table aria-label={"Round " + deal.round + " cards"}>
-          <thead><tr><th scope="col">Trick</th>
+          <thead><tr><th scope="col"><span className="log-player">Player <span>Won / Bid</span></span></th>
             {deal.tricks.map((_, i) => <th key={i} scope="col">{i + 1}</th>)}
           </tr></thead>
           <tbody>
-            {deal.players.map((player, seat) => <tr key={player.id}>
-              <th scope="row">{player.name}</th>
+            {players.map((player, seat) => <tr key={player.id}>
+              <th scope="row" aria-label={`${player.name}, ${player.wins} tricks won, bid ${player.bid ?? "unknown"}`}>
+                <span className="log-player">
+                  <span className="log-player-name" title={player.name}>{player.name}</span>
+                  <span className="log-count">{player.wins}/{player.bid ?? "–"}</span>
+                </span>
+              </th>
               {deal.tricks.map((trick, i) => <TrickCard key={i} trick={trick} seat={seat} player={player} />)}
             </tr>)}
           </tbody>

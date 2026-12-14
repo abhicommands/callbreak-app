@@ -22,6 +22,12 @@
   background: #eeeade;
   color: #173b32;
 }
+.game-log .auto-award-note { background: var(--tint); color: var(--ink); }
+.game-log .auto-award-note p { margin: 4px 0 10px; }
+.game-log .auto-award-note table { width: 100%; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.game-log .auto-award-note :is(th,td) { padding: 8px; text-align: right; }
+.game-log .auto-award-note th:first-child { text-align: left; }
+.game-log .auto-award-note tbody :is(th,td) { border-top: 1px solid var(--line); }
 .game-log .bot-notes summary {
   display: list-item;
   min-height: 44px;

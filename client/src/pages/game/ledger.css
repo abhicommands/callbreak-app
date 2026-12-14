@@ -180,10 +180,24 @@
   left: 0;
   background: #e5eae0;
   box-shadow: 1px 0 #c7d3c6;
-  min-width: clamp(74px,21vw,114px);
-  max-width: 114px;
-  padding: 6px 10px;
+  width: clamp(124px,34vw,166px);
+  min-width: clamp(124px,34vw,166px);
+  max-width: 166px;
+  padding: 6px 8px;
   text-align: left;
+}
+.log-player { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+.log-player-name { min-width: 0; overflow-wrap: anywhere; }
+.log-player > span:last-child { flex: none; white-space: nowrap; }
+.log-scroll thead .log-player { font-size: .75rem; }
+.log-count {
+  min-width: 3.25em;
+  padding: 4px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+  color: var(--link);
+  border-radius: 7px;
 }
 .ledger-page .log-scroll td { padding: 0 3px 8px !important; min-width: 44px; max-width: 58px; }
 .record-card {

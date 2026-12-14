@@ -328,9 +328,53 @@ for (const finalBids of [[3, 2, 2, 2], [1, 1, 1, 1]]) {
     assert.equal(restored.status, 201);
     const history = await game.request("/api/ledger/" + restoredId + "/history/1");
     assert.deepEqual(history.data.ledger.game.roundData, host.view.scores.game.roundData);
-    assert.deepEqual(history.data.logs.map(log => log.round), [5]);
+    assert.deepEqual(history.data.logs.map(log => log.round), [1, 2, 3, 4, 5]);
+    assert.deepEqual(history.data.logs.filter(log => log.tricks.length).map(log => log.round), [5]);
+    for (const log of history.data.logs.slice(0, 4)) {
+      assert.equal(log.autoAward, true);
+      assert.deepEqual(log.tricks, []);
+      assert.deepEqual(log.wins, []);
+      assert.equal(log.players.length, 4);
+      assert.ok(log.players.every(player => !player.token && !player.hand));
+    }
   });
 }
+
+test("only the table deals cards and records the result of an online high call", async t => {
+  const worker = await localWorker();
+  t.after(() => worker.dispose());
+  await worker.start();
+  const game = harness(t, worker.origin);
+  const [host, ...guests] = game.players;
+  await game.setup();
+  for (const player of guests) await game.join(player);
+  await waitFor(() => host.view.seats.every(seat => seat?.online));
+  assert.equal((await game.command(host, "start", { value: { hands: [] } })).status, 400);
+  assert.equal((await game.command(host, "start", { seed: 1 })).status, 400);
+  await game.apply(host, "start");
+  await waitFor(() => game.players.every(player => player.view.hand.length === 13));
+  const hands = game.players.map(player => player.view.hand);
+  assert.equal(new Set(hands.flat()).size, 52);
+  await game.bidAll(game.players, [10, 1, 1, 1]);
+  await waitFor(() => game.players.every(player => player.view.phase === "playing"));
+  const revision = host.view.scores.revision;
+  const rejected = await game.request(game.ledger + "/command", {
+    player: host, body: { expectedRevision: revision, action: "score-online-side", payload: { round: 1, won: 10, remaining: 3 } },
+  });
+  assert.equal(rejected.status, 409);
+  assert.match(rejected.data.error, /updated by the online table/);
+  assert.equal((await game.command(host, "start")).status, 409);
+  assert.equal((await game.command(host, "next")).status, 409);
+  const turn = game.players.find(p => p.view.seat === host.view.turn);
+  const other = game.players.find(p => p !== turn);
+  assert.equal((await game.command(other, "play", { value: other.view.hand[0] })).status, 409);
+  assert.equal((await game.command(turn, "play", { value: other.view.hand[0] })).status, 400);
+  assert.equal((await game.request(game.ledger + "/snapshot")).data.revision, revision);
+  assert.deepEqual(game.players.map(player => player.view.hand), hands);
+  assert.equal(host.view.side.outcome, null);
+  await game.apply(turn, "play", { value: turn.view.legal[0] });
+  assert.equal(turn.view.hand.length, 12);
+});
 
 test("a final bidder who times out must still bring three ones up to nine", async t => {
   const worker = await localWorker();

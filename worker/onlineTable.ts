@@ -1101,6 +1101,9 @@ export class OnlineTable {
       return { room };
     }
     if (action === "start" || action === "next" || action === "rematch") {
+      // These actions request a fresh server deal. They have no client options.
+      assert(value === undefined && requestId === undefined && target === undefined && replace === undefined,
+        400, "Starting a deal takes no parameters.");
       const available = { start: "lobby", next: "between", rematch: "finished" } as const;
       const resumeRegular = action === "next" && room.phase === "side-result";
       assert(room.phase === available[action] || resumeRegular, 409, "You cannot start a deal right now.");

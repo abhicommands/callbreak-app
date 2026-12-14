@@ -211,10 +211,10 @@ function awardOnlineRound(game, { round, players, bids, dealerId, botDecisions }
   assert(awardsNine(round, total, game.minimumBid ?? DEFAULT_MINIMUM_BID), 400, "This deal must be played.");
   trackRosterChange(game, round);
   applyAutoAward(game, round, bids, at);
-  if (botDecisions !== undefined) {
-    const log = { round, players: game.players, tricks: [], wins: [], autoAward: true };
-    (game.logs ??= []).push(botLog(log, bids, botDecisions));
-  }
+  // Keep every completed round in the game log, including human-only
+  // awards. No one played a trick, so there are no hands or wins to save.
+  const log = { round, players: game.players, tricks: [], wins: [], autoAward: true };
+  (game.logs ??= []).push(botLog(log, bids, botDecisions));
 }
 
 function recordOnlineBids(game, { round, players, bids, dealerId }, at, restoring) {
@@ -242,8 +242,12 @@ function startOnlineSide(game, { round, players, bids, bidderId, dealerId }, at,
   const order = game.roundInfo[round].bidderOrder;
   const firstHighest = highestBidder(order, (id) => bids[id]);
   assert(firstHighest && firstHighest === bidderId, 400, "Choose the first highest bidder for the side game.");
-  const { displayNumber } = beginSide(game, round, bidderId, bids, at);
-  game.onlineSide = { round, bidderId, bid: bids[bidderId], outcome: null, displayNumber };
+  const side = beginSide(game, round, bidderId, bids, at);
+  // The regular deal can restart with a different roster. Keep the order
+  // in which these bids were made, even though the high caller leads.
+  side.dealerId = game.roundInfo[round].dealerId;
+  side.bidderOrder = [...order];
+  game.onlineSide = { round, bidderId, bid: bids[bidderId], outcome: null, displayNumber: side.displayNumber };
   pushRoundEvent(game, round, { type: "HIGH_BID_TRIGGERED", bids, bidderIds: [bidderId], dealerId: bidderId }, at);
 }
 
