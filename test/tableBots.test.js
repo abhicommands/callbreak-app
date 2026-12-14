@@ -37,7 +37,7 @@ test("bids are bounded, explained, deterministic, and strong hands support high 
   assert.deepEqual(decideBid(strong), high);
 });
 
-test("the last bot must reach nine in every round, with an auto-award only in rounds one to four", () => {
+test("the last bot covers the shortfall in rounds one to four and can bid one in round five", () => {
   const weakHand = ["S2", "H2", "H3", "H4", "C2", "C3", "C4", "D2", "D3", "D4", "D5", "D6", "D7"];
   const ordinaryBids = [1, 1, 1, null];
   const early = decideBid(base({ seat: 3, hand: weakHand, bids: ordinaryBids, dealer: 3, round: 1 }));
@@ -48,8 +48,8 @@ test("the last bot must reach nine in every round, with an auto-award only in ro
 
   const final = decideBid(base({ seat: 3, hand: weakHand, bids: ordinaryBids, dealer: 3, round: 5 }));
   checkDecision(final, { kind: "bid" });
-  assert.equal(final.value, 6);
-  if (final.alternative != null) assert.ok(final.alternative > 6);
+  assert.equal(final.value, 1);
+  assert.equal(decideBid(base({ seat: 3, hand: weakHand, bids: ordinaryBids, round: 5, minimumBid: 13, fastPolicy: true })).value, 1);
   assert.doesNotMatch(final.reason, /auto-award/i);
 });
 

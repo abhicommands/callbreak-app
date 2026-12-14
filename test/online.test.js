@@ -278,54 +278,59 @@ test("the Worker rollback starts score-only bot games without changing the onlin
   assert.ok(host.view.seats.every(player => player.bid > 0));
 });
 
-test("online totals of exactly nine auto-award the first four rounds and round five still plays", async t => {
-  const worker = await localWorker();
-  t.after(() => worker.dispose());
-  await worker.start();
-  const game = harness(t, worker.origin);
-  const [host, ...guests] = game.players;
-  await game.setup({ bidSeconds: 0, playSeconds: 0, minimumBid: 9 });
-  for (const player of guests) await game.join(player);
-  await game.apply(host, "start");
+for (const finalBids of [[3, 2, 2, 2], [1, 1, 1, 1]]) {
+  const finalTotal = finalBids.reduce((sum, bid) => sum + bid);
+  test(`online totals of exactly nine auto-award the first four rounds and round five plays a total of ${finalTotal}`, async t => {
+    const worker = await localWorker();
+    t.after(() => worker.dispose());
+    await worker.start();
+    const game = harness(t, worker.origin);
+    const [host, ...guests] = game.players;
+    await game.setup({ bidSeconds: 0, playSeconds: 0, minimumBid: 9 });
+    for (const player of guests) await game.join(player);
+    await game.apply(host, "start");
 
-  for (let round = 1; round <= 4; round++) {
-    if (round > 1) await game.apply(host, "next");
-    const firstBidder = host.view.turn;
-    await game.bidAll(game.players, [3, 2, 2, 2]);
-    assert.equal(host.view.scores.game.roundInfo[round].bidderOrder[0], host.view.seats[firstBidder].id);
-    await waitFor(() => host.view.phase === "between");
-    const saved = host.view.scores.game.roundData[round];
-    assert.equal(saved.status, "AUTO_AWARDED");
-    assert.deepEqual(Object.values(saved.bids).sort(), [2, 2, 2, 3]);
-    assert.deepEqual(saved.actuals, {});
-    assert.deepEqual(saved.points, Object.fromEntries(Object.entries(saved.bids).map(([id, bid]) => [id, bid + 0.1])));
-    assert.equal(Object.values(saved.points).reduce((sum, value) => sum + Math.round(value * 10), 0), 94);
-    assert.deepEqual(host.view.hand, []);
-    assert.deepEqual(host.view.seats.map(player => player.wins), [0, 0, 0, 0]);
-  }
+    for (let round = 1; round <= 4; round++) {
+      if (round > 1) await game.apply(host, "next");
+      const firstBidder = host.view.turn;
+      await game.bidAll(game.players, [3, 2, 2, 2]);
+      assert.equal(host.view.scores.game.roundInfo[round].bidderOrder[0], host.view.seats[firstBidder].id);
+      await waitFor(() => host.view.phase === "between");
+      const saved = host.view.scores.game.roundData[round];
+      assert.equal(saved.status, "AUTO_AWARDED");
+      assert.deepEqual(Object.values(saved.bids).sort(), [2, 2, 2, 3]);
+      assert.deepEqual(saved.actuals, {});
+      assert.deepEqual(saved.points, Object.fromEntries(Object.entries(saved.bids).map(([id, bid]) => [id, bid + 0.1])));
+      assert.equal(Object.values(saved.points).reduce((sum, value) => sum + Math.round(value * 10), 0), 94);
+      assert.deepEqual(host.view.hand, []);
+      assert.deepEqual(host.view.seats.map(player => player.wins), [0, 0, 0, 0]);
+    }
 
-  await game.apply(host, "next");
-  await game.bidAll(game.players, [3, 2, 2, 2]);
-  assert.equal(host.view.round, 5);
-  assert.equal(host.view.phase, "playing");
-  assert.deepEqual(Object.values(host.view.scores.game.roundData[5].bids).sort(), [2, 2, 2, 3]);
-  assert.equal(Object.values(host.view.scores.game.roundData[5].bids).reduce((sum, bid) => sum + bid, 0), 9);
-  assert.equal(await game.playDeal(game.players), 48);
-  assert.equal(host.view.scores.game.roundData[5].status, "PLAYED");
+    await game.apply(host, "next");
+    await game.bidAll(game.players, finalBids.slice(0, 3));
+    assert.equal(host.view.minimumCall, 1);
+    await game.bidAll(game.players, finalBids.slice(3));
+    assert.equal(host.view.round, 5);
+    assert.equal(host.view.phase, "playing");
+    assert.deepEqual(Object.values(host.view.scores.game.roundData[5].bids).sort(), finalBids.toSorted());
+    assert.equal(Object.values(host.view.scores.game.roundData[5].bids).reduce((sum, bid) => sum + bid, 0), finalTotal);
+    assert.equal(await game.playDeal(game.players), 48);
+    assert.equal(host.view.scores.game.roundData[5].status, "PLAYED");
 
-  const archive = await game.request(game.path + "/export", { player: host });
-  assert.equal(archive.status, 200);
-  assert.equal(archive.data.events.filter(event => event.action === "award-online-round").length, 4);
-  const restoredId = hex(16);
-  const restored = await game.request("/api/ledger/" + restoredId + "/setup", {
-    player: game.actor("Restore"),
-    body: { expectedRevision: 0, action: "restore", recoveryKey: hex(32), payload: archive.data },
+    const archive = await game.request(game.path + "/export", { player: host });
+    assert.equal(archive.status, 200);
+    assert.equal(archive.data.events.filter(event => event.action === "award-online-round").length, 4);
+    const restoredId = hex(16);
+    const restored = await game.request("/api/ledger/" + restoredId + "/setup", {
+      player: game.actor("Restore"),
+      body: { expectedRevision: 0, action: "restore", recoveryKey: hex(32), payload: archive.data },
+    });
+    assert.equal(restored.status, 201);
+    const history = await game.request("/api/ledger/" + restoredId + "/history/1");
+    assert.deepEqual(history.data.ledger.game.roundData, host.view.scores.game.roundData);
+    assert.deepEqual(history.data.logs.map(log => log.round), [5]);
   });
-  assert.equal(restored.status, 201);
-  const history = await game.request("/api/ledger/" + restoredId + "/history/1");
-  assert.deepEqual(history.data.ledger.game.roundData, host.view.scores.game.roundData);
-  assert.deepEqual(history.data.logs.map(log => log.round), [5]);
-});
+}
 
 test("a final bidder who times out must still bring three ones up to nine", async t => {
   const worker = await localWorker();

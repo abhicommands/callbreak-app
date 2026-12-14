@@ -19,7 +19,7 @@ function choose(options, samples, explain) {
 
 export function decideBid(view) {
   const { seat, hand, bids, round } = view;
-  const minimumBid = onlineMinimum(view.minimumBid);
+  const minimumBid = onlineMinimum(view.minimumBid, round);
   const opponents = bids.reduce((n, b, i) => n + (i === seat ? 0 : b ?? 0), 0);
   const forced = minimumCall(bids, minimumBid);
   const last = bids.filter(bid => bid == null).length === 1;

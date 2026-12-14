@@ -14,7 +14,7 @@ import {
   transfer,
   validAmount,
 } from "../utils/gameLogic.js";
-import { DEFAULT_CURRENCY, DEFAULT_MINIMUM_BID, tableSettings, validCurrency, validMinimumBid } from "./tableSettings.js";
+import { DEFAULT_CURRENCY, DEFAULT_MINIMUM_BID, onlineMinimum, tableSettings, validCurrency, validMinimumBid } from "./tableSettings.js";
 
 export { historyEntries, upgradeHistory };
 
@@ -189,7 +189,7 @@ function prepareOnlineRound(game, round, players, bids, dealerId, restoring) {
   initDealerRotation(game, dealer, round);
 
   roundValues(game, bids, 1, "bids");
-  const minimum = game.minimumBid ?? DEFAULT_MINIMUM_BID;
+  const minimum = onlineMinimum(game.minimumBid, round, restoring);
   assert(Object.values(bids).reduce((sum, value) => sum + value, 0) >= minimum,
     400, `Bids must total at least ${minimum}.`);
 }

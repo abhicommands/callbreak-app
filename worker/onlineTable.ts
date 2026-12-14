@@ -97,6 +97,7 @@ const identity = ({ id, name, bot }: Identity): Identity => ({ id, name, ...(bot
 const botTurn = (room: Room) => room.phase !== "ended" && room.deal && room.seats[room.deal.turn]?.bot;
 const grace = (room: Room) => botTurn(room) ? 0 : DELIVERY_GRACE_MS;
 const seatsReserved = (room: Active) => room.seats.every((player) => player?.token && !player.left);
+const roundMinimum = (room: Active) => onlineMinimum(room.settings?.minimumBid, room.round);
 const rulesFor = (input: unknown) => {
   const settings = tableSettings(input === undefined ? undefined :
     asObject(input, ["bidSeconds", "playSeconds", "weights", "stake", "currency", "minimumBid", "showBacks", "cardCounter", "botDelayMs"]));
@@ -413,7 +414,7 @@ export class OnlineTable {
       turn: deal?.turn, trick: participant ? deal?.trick ?? [] : [], lastTrick: revealed, lastWinnerId: last?.winnerId,
       penultimate: revealed?.automatic && deal?.penultimate &&
         now < deal.penultimate.completedAt + TRICK_SWEEP_MS ? deal.penultimate : undefined,
-      minimumCall: room.phase === "bidding" && deal ? minimumCall(deal.bids, room.settings?.minimumBid) : undefined,
+      minimumCall: room.phase === "bidding" && deal ? minimumCall(deal.bids, roundMinimum(room)) : undefined,
       clock: botTurn(room) ? null : turnClock(room), lastAuto: deal?.lastAuto?.action === "play" && seat !== deal.lastAuto.seat
         ? { action: "play", seat: deal.lastAuto.seat } : deal?.lastAuto,
       hand: seat >= 0 && !room.seats[seat]?.left ? deal?.hands[seat] ?? [] : [],
@@ -624,7 +625,7 @@ export class OnlineTable {
     const view = {
       fastPolicy: this.ledger.practiceBots(),
       seat, hand: deal.hands[seat].slice(), trick: deal.trick, tricks: deal.tricks ?? [], wins: deal.wins,
-      dealer: room.dealer, round: room.round, minimumBid: onlineMinimum(settings.minimumBid),
+      dealer: room.dealer, round: room.round, minimumBid: settings.minimumBid,
       bids: deal.bids.map((bid, i) => deal.side && deal.side.bidder !== i ? null : bid),
       weights: settings.weights, stake: settings.stake, side: deal.side, habits, previousPoints,
       totals: previousPoints.map(scores => scores.reduce((sum, p) => sum + p, 0)),
@@ -656,7 +657,7 @@ export class OnlineTable {
         const bot = room.seats[seat]!.bot;
         const decision = bot ? this.botMove(room, deal, seat) : null;
         if (room.phase === "bidding") {
-          const value = decision ? Number(decision.value) : Math.max(minimumCall(deal.bids, room.settings?.minimumBid), 1 + randomIndex(4));
+          const value = decision ? Number(decision.value) : Math.max(minimumCall(deal.bids, roundMinimum(room)), 1 + randomIndex(4));
           ledgerChanged = this.bid(room, deal, seat, value, room.seriesId, at);
           deal.lastAuto = { seat, action: "bid", value };
         } else {
@@ -710,7 +711,7 @@ export class OnlineTable {
     assert(room.phase === "bidding", 409, "Bidding is closed.");
     assert(typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 13,
       400, "Bid from 1 to 13 tricks.");
-    const minimum = onlineMinimum(room.settings?.minimumBid);
+    const minimum = roundMinimum(room);
     const required = minimumCall(deal.bids, minimum);
     assert((value as number) >= required, 400, `Bid at least ${required} to reach a total of ${minimum}.`);
     deal.bidders ??= [null, null, null, null];

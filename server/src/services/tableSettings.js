@@ -25,15 +25,16 @@ export function payoutAmounts({ weights, stake = 1 }) {
   return weights.map(weight => balanceFromUnits(Math.round(weight * 1000) * fixedStake));
 }
 
-// Older tables and in-person ledgers can have a lower saved minimum.
-export function onlineMinimum(configured = DEFAULT_MINIMUM_BID) {
-  return Math.max(DEFAULT_MINIMUM_BID, configured);
+export function onlineMinimum(configured = DEFAULT_MINIMUM_BID, round = 1, restoring = false) {
+  if (round === 5) return 0;
+  // Backups can contain earlier deals played under a lower minimum.
+  return restoring ? configured : Math.max(DEFAULT_MINIMUM_BID, configured);
 }
 
-export function minimumCall(bids, configured) {
+export function minimumCall(bids, minimum = DEFAULT_MINIMUM_BID) {
   if (bids.filter(bid => bid == null).length !== 1) return 1;
   const total = bids.reduce((sum, bid) => sum + (bid ?? 0), 0);
-  return Math.max(1, onlineMinimum(configured) - total);
+  return Math.max(1, minimum - total);
 }
 
 export function validMinimumBid(value) {
