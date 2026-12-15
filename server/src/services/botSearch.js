@@ -133,18 +133,16 @@ export function evaluate(view, bids, wins, auto = false, leaders) {
   return positionValue(view, points, leaders);
 }
 
-// A side game keeps the current position and replays the regular deal.
-// Its incremental value must be compared from the same starting scores.
-export function positionValue(view, points = [0, 0, 0, 0], leaders) {
+// Shared by live search and the offline review of possible finishes.
+export function projectedStandings(view, points) {
   const totals = points.map((p, i) => Math.round((p + view.totals[i]) * 10) / 10);
   const final = view.round === 5;
   const priority = seats.map(i => final && points[i] !== 0 && view.previousPoints[i].length === 4
     ? settlementPriority([...view.previousPoints[i], points[i]]) : 0);
-  const order = seats.toSorted((i, j) => priority[j] - priority[i] || totals[j] - totals[i]);
+  const order = seats.slice().sort((i, j) => priority[j] - priority[i] || totals[j] - totals[i]);
   const top = order[0];
   const first = order.filter(i => totals[i] === totals[top] && priority[i] === priority[top]);
   const weights = view.weights;
-  const pool = weights[0] + weights[1] + weights[2];
   const payout = [0, 0, 0, 0];
   for (let rank = first.length; rank < 4; rank++) {
     const loser = order[rank];
@@ -152,6 +150,15 @@ export function positionValue(view, points = [0, 0, 0, 0], leaders) {
     payout[loser] -= amount;
     for (const i of first) payout[i] += amount / first.length;
   }
+  return { first, order, payout };
+}
+
+// A side game keeps the current position and replays the regular deal.
+// Its incremental value must be compared from the same starting scores.
+export function positionValue(view, points = [0, 0, 0, 0], leaders) {
+  const { first, order, payout } = projectedStandings(view, points);
+  const pool = view.weights[0] + view.weights[1] + view.weights[2];
+  const final = view.round === 5;
   return seats.map(i => {
     const lead = first.includes(i) ? 1 / first.length : 0;
     if (leaders) leaders[i] = lead;

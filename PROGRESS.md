@@ -4,6 +4,8 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 ## Integrated milestones
 
+- The standalone Callbreak Analyzer at `/analyzer` reads a game log locally or a ledger's public history. It compares legal choices, downside and impact on other seats, with recorded bot notes, card counts and a separate hindsight replay. No storage migration or change to live bot strategy. A five-round fixture covered 280 decisions. Both mobile browser profiles passed.
+
 - Game logs and JSON share each seat's tricks won and bid. Exact-nine awards include the bids and points even with four humans. Side games retain their original bidding order. Online starts, replays and rematches reject deal options from the client.
 - Production switched to fresh SQLite storage in `v10-match-ledger`. The previous test lobby, ledger and history each changed from HTTP 200 to 404. The subsequent `v11-retire-group-ledger` migration deletes the unbound `GroupLedger` class. The separate preview Worker retains its `Ledger` binding.
 - The in-game gear holds personal tap, sound, music and appearance settings. New tables use the nine rule without a setup field. Changing timers or payouts preserves an existing table's minimum.

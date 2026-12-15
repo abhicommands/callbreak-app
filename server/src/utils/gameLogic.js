@@ -132,7 +132,7 @@ export function scorePlayedRound(session, round, at) {
 
 // Also used for projected final scores in the bot's rollout evaluator.
 export function settlementPriority(points) {
-  if (points.length === 5 && points.toSorted((a, b) => a - b).every((score, i) => score === i + 1)) return 2;
+  if (points.length === 5 && points.slice().sort((a, b) => a - b).every((score, i) => score === i + 1)) return 2;
   return points.length && points.every(score => score === points[0]) ? 1 : 0;
 }
 

@@ -94,6 +94,19 @@ New bot games post regular and side-game results. In **Balances → Settle up**,
 
 For a production rollback, set the top-level `BOT_ROLLOUT` variable in `wrangler.jsonc` to `practice` and redeploy. That turns off simulations immediately and makes new bot games score-only. A game already started keeps its original payout mode. Keep the current event reader so backups with nine-bid awards, explanations and settlement receipts still load. Switch back to `strategy` to resume. No database reset or schema migration is needed.
 
+## Review a game
+
+Open **Callbreak Analyzer** from the home page or visit `/analyzer`. The review runs in a browser worker on your device. It has no live table connection, cannot submit moves and never changes a ledger.
+
+- **Game log** reads a single **Game Log → JSON** download locally. Version 1 leaves out payouts and the minimum combined bid. Under **Table rules**, adjust the assumed 5 / 10 / 15 payouts and the minimum of 9 if needed. A side-game file also omits the regular game's earlier scores. Missing rounds start at zero in projections.
+- **Ledger** accepts a 32-character code or a ledger, group or table link. It takes only the code from a link and reads paginated public history from this app. You can open the first report while later games are processed. Side games use the preceding regular scores. The selector lists individual games, and **Across games** summarizes players' choices and flags.
+- Choose a player, round or decision type. **To review** ranks the strongest alternatives first. In a played round the timeline includes four bids and all 52 plays, including forced cards. **Compare with** lets you try each other legal bid or card. **Effect on other players** shows the change in success and expected net for every other seat. Bot notes appear beside their recorded choices.
+- **Card count** shows unseen ranks and possible holders from what was public at that turn. **Hindsight** checks every legal reply to the current trick using the actual remaining hands, then replays both lines 32 times with varied follow-up choices. Later cards can change, so these replays are examples of possible outcomes.
+
+The recommendation only receives the player's own hand and earlier public information. It compares bids over up to 256 possible deals and cards over up to 160, weighted by the known bids. Small endings search all legal replies with perfect information in each feasible layout. Earlier rounds use 32 paths for the remaining regular game. First-place ties are split in projections. Expected net includes receipts and payments. The model adds a 20% penalty for average amounts paid and smaller adjustments for winning, points and close rivals. The side-game objective is to make the call or, for a defender, to break it.
+
+Treat flags as estimates. Several moves can affect the same payout, so avoid summing the differences. In-person records and automatic awards show their scores without invented hands. Unsupported historical bidding rules or missing bid order leave bids ungraded. **New analysis** stops the review and discards its in-memory data.
+
 ## Spectators and table access
 
 - When seats are full, join with a different name to spectate. **Played cards** lists each face-up card with the player who dropped it. Spectators receive no private cards by default.

@@ -1,6 +1,6 @@
 const SUITS = ["S", "H", "C", "D"];
 const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
-export const DECK = Object.freeze(SUITS.flatMap((suit) => RANKS.toReversed().map((rank) => suit + rank)));
+export const DECK = Object.freeze(SUITS.flatMap((suit) => RANKS.slice().reverse().map((rank) => suit + rank)));
 const power = Object.fromEntries(DECK.map((card, i) => [card, (i < 13 ? 25 : 12) - i % 13]));
 
 export const TRICK_SWEEP_MS = 1000;

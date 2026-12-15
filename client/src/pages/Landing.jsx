@@ -27,6 +27,11 @@ export default function Landing() {
           <path d="M3 10h6M3 16h6M3 22h6M14 11h8m-8 5h8m-8 5h5"/></svg>
         <div><h2>Callbreak Ledger</h2><p>Score in person or reopen your group’s games.</p></div><span aria-hidden="true">›</span>
       </Link>
+      <Link to="/analyzer" aria-label="Callbreak Analyzer">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="10"/>
+          <path d="m21.5 21.5 7 7M9 17v-3m5 3V9m5 8v-6"/></svg>
+        <div><h2>Callbreak Analyzer</h2><p>Review every bid and card in a game or ledger.</p></div><span aria-hidden="true">›</span>
+      </Link>
     </nav>
   </main>;
 }

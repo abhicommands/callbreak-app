@@ -6,6 +6,8 @@ import Landing from "./pages/Landing.jsx";
 import GamePage from "./pages/game/GamePage.jsx";
 import { OnlineHome, OnlineTablePage } from "./pages/online/OnlineTablePage.jsx";
 
+const Analyzer = React.lazy(() => import("./pages/analyzer/Analyzer.jsx"));
+
 function LedgerRoute() {
   const { seriesId } = useParams();
   return <GamePage key={seriesId} seriesId={seriesId} />;
@@ -20,6 +22,9 @@ export default function App() {
   return (
     <><Appearance /><Routes>
       <Route path="/" element={<Landing />} />
+      <Route path="/analyzer" element={<React.Suspense fallback={<p role="status">Opening Analyzer…</p>}>
+        <Analyzer />
+      </React.Suspense>} />
       <Route path="/group/:id" element={<LegacyGroupLink />} />
       <Route path="/ledger" element={<Home />} />
       <Route path="/play" element={<OnlineHome />} />

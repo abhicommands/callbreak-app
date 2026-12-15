@@ -40,12 +40,18 @@
 .welcome-options a:hover h2 { color: var(--link); }
 @media (max-width: 730px) {
   .welcome { grid-template-columns: 1fr; width: min(94%,490px); margin-top: 14px; }
-  .welcome-felt { padding: clamp(24px,5svh,48px) 20px; }
-  .fan { height: min(58cqw,28svh); }
-  .fan .playing-card { width: min(26cqw,13svh); }
+  .welcome-felt { padding: clamp(24px,4svh,44px) 20px; }
+  .fan { height: min(55cqw,24svh); }
+  .fan .playing-card { width: min(25cqw,11svh); }
   .welcome-options { padding: 4px 18px; }
-  .welcome-options a { gap: 12px; padding: 20px 0; }
+  .welcome-options a { gap: 12px; padding: clamp(12px,2svh,20px) 0; }
   .welcome-options p { font-size: .84rem; }
+}
+@media (max-width: 360px) {
+  .welcome-options { padding-inline: 12px; }
+  .welcome-options a { gap: 8px; }
+  .welcome-options svg { width: 40px; height: 40px; padding: 7px; }
+  .welcome-options h2 { font-size: 1.13rem; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .fan .playing-card { animation: open-hand .65s cubic-bezier(.2,.8,.35,1) both; }

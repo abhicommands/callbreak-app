@@ -61,7 +61,7 @@ function generator(view) {
   // Identical observations give identical samples, regardless of the actual
   // shuffle, socket timing, or the order in which a hand was displayed.
   let seed = 2166136261;
-  const key = [view.seat, ...view.hand.toSorted(), ...view.bids,
+  const key = [view.seat, ...view.hand.slice().sort(), ...view.bids,
     ...view.tricks.flatMap(t => t.plays.map(p => p.card)), ...view.trick.map(p => p.card)].join("|");
   for (let i = 0; i < key.length; i++) seed = Math.imul(seed ^ key.charCodeAt(i), 16777619);
   return () => {
@@ -153,7 +153,7 @@ export function worlds(view, limit) {
   if (!total) return [];
   const random = generator(view);
   const results = [];
-  const hands = seats.map(i => i === view.seat ? view.hand.toSorted() : []);
+  const hands = seats.map(i => i === view.seat ? view.hand.slice().sort() : []);
   function save() {
     results.push({ hands: hands.map(h => h.slice()), weight: likelihood(view, hands, shown) });
   }
