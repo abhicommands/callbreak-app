@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import { suits } from "../game/components/gameLogExport.js";
+import GameReplay from "../replay/GameReplay.jsx";
+import { TRICK_FRAMES } from "../replay/frames.js";
 import { actionText, gradeLabels, percent, signed } from "./format.js";
 
 function MiniCard({ card, chosen, dim }) {
@@ -176,8 +178,15 @@ function Alternatives({ game, row, decision: d }) {
 
 export default function DecisionDetail({ game, row, decision }) {
   const d = decision;
+  const [replaying, setReplaying] = useState(false);
   return <>
     <Context row={row} decision={d} />
+    <button type="button" onClick={() => setReplaying(true)}>
+      <span aria-hidden="true">▶</span> {d.trick ? "Replay this move" : "Replay round"}
+    </button>
+    {replaying && <GameReplay number={game.gameNumber} rounds={game.rounds} startRound={row.round}
+      startFrame={d.trick ? (d.trick - 1) * TRICK_FRAMES + d.table.length + 1 : 0}
+      onClose={() => setReplaying(false)} />}
     {d.botNote && <blockquote><b>Bot’s reasoning</b> {d.botNote}</blockquote>}
     {d.grade === "forced" && <p>{d.hand.length === 1 ? "This was the last card in hand."
       : "Only " + actionText(d.actual) + " was legal under the follow, cut and overtake rules."} No alternative to compare.</p>}

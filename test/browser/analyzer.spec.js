@@ -86,6 +86,12 @@ test("mobile analyzer imports a game log and reads paged public ledger history",
     await page.getByRole("combobox", { name: "Show", exact: true }).selectOption("play");
     const choices = page.getByRole("combobox", { name: "Decision", exact: true });
     await expect(choices.getByRole("option")).toHaveCount(13);
+    const replay = page.getByRole("dialog", { name: "Game replay" });
+    const replayMove = page.getByRole("button", { name: "Replay this move" });
+    await replayMove.tap();
+    await expect(replay.getByLabel("Replay position")).toHaveValue("1");
+    await expect(replay.getByRole("img", { name: "Player 2 played 2 of hearts" })).toBeVisible();
+    await replay.getByRole("button", { name: "Close replay" }).tap();
     await page.getByRole("combobox", { name: "Compare with" }).selectOption("HA");
     await page.getByText("Effect on other players").tap();
     await page.getByText("Hindsight · Who could win this trick?").tap();
@@ -95,6 +101,11 @@ test("mobile analyzer imports a game log and reads paged public ledger history",
     await shot("play");
     await choices.selectOption({ index: 12 });
     await expect(page.getByRole("region", { name: "Decision review" }).getByText("Forced", { exact: true })).toBeVisible();
+    await replayMove.tap();
+    await expect(replay.getByLabel("Replay position")).toHaveValue("62");
+    await expect(replay.getByRole("img", { name: "Player 2 played A of hearts" })).toBeVisible();
+    await replay.getByRole("button", { name: "Close replay" }).tap();
+    await expect(choices).toHaveValue("1/53");
     expect(allGets).toHaveLength(0);
     await page.getByRole("button", { name: "New analysis" }).tap();
 
