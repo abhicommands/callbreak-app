@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "callbreak-app",
-  "main": "worker/index.ts",
+  "main": "worker/transition.ts",
   "compatibility_date": "2026-11-24",
   "vars": { "BOT_ROLLOUT": "strategy" },
   "workers_dev": true,
@@ -12,7 +12,7 @@
     "run_worker_first": ["/api", "/api/*"]
   },
   "durable_objects": {
-    "bindings": [{ "name": "LEDGER", "class_name": "MatchLedger" }]
+    "bindings": [{ "name": "LEDGER", "class_name": "SessionLedger" }]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Ledger"] },
@@ -25,11 +25,12 @@
     { "tag": "v8-group-ledger", "new_sqlite_classes": ["GroupLedger"] },
     { "tag": "v9-retire-table-ledger", "deleted_classes": ["TableLedger"] },
     { "tag": "v10-match-ledger", "new_sqlite_classes": ["MatchLedger"] },
-    { "tag": "v11-retire-group-ledger", "deleted_classes": ["GroupLedger"] }
+    { "tag": "v11-retire-group-ledger", "deleted_classes": ["GroupLedger"] },
+    { "tag": "v12-session-ledger", "new_sqlite_classes": ["SessionLedger"] }
   ],
   "previews": {
     "durable_objects": {
-      "bindings": [{ "name": "LEDGER", "class_name": "MatchLedger" }]
+      "bindings": [{ "name": "LEDGER", "class_name": "SessionLedger" }]
     }
   },
   "env": {

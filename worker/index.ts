@@ -17,7 +17,7 @@ import {
 import { OnlineTable, TABLE_KEY, TABLE_ROUTE } from "./onlineTable";
 
 interface Env {
-  LEDGER: DurableObjectNamespace<MatchLedger>;
+  LEDGER: DurableObjectNamespace<SessionLedger>;
   LEDGER_IDLE_SECONDS?: string;
   BOT_TEST_DELAY_MS?: string;
   BOT_ROLLOUT?: string;
@@ -47,7 +47,7 @@ function parseGame(data: string): Game {
   return JSON.parse(data);
 }
 
-export class MatchLedger extends DurableObject<Env> {
+export class SessionLedger extends DurableObject<Env> {
   private table: OnlineTable = new OnlineTable(this.ctx, {
     practiceBots: () => this.env.BOT_ROLLOUT === "practice",
     testBotDelay: () => this.env.BOT_TEST_DELAY_MS === "100" ? 100 : undefined,
