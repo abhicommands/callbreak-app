@@ -6,7 +6,8 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 - **Play**, **History** and **Balances** share one ledger. During online play, the ledger opens over the connected table. A returning seat can resume and visitors can watch without taking a seat. History groups each scorecard with its payouts. **Replay game** reconstructs hands from completed online logs, including direct jumps from a card and playback across rounds.
 - Bots account for opponents who can catch up by making their calls. They protect a guaranteed call in early endgames and give projected payments 20% more weight. See [the strategy guide](BOT_STRATEGY.md).
-- The production reset starts with a fresh `SessionLedger` namespace in `v12-session-ledger`. Keep the previous class unbound while verifying that the old lobby, ledger and history links no longer resolve.
+- The production reset switched to `SessionLedger` in `v12-session-ledger`. The original test lobby, ledger and history each changed from HTTP 200 to 404. The `v13-retire-match-ledger` migration deletes the old `MatchLedger` namespace.
+- The Analyzer links each reviewed card to its play in replay. Closing replay preserves the selected decision, including in an imported JSON game.
 
 - The standalone Callbreak Analyzer at `/analyzer` reads a game log locally or a ledger's public history. It compares legal choices, downside and impact on other seats, with recorded bot notes, card counts and a separate hindsight replay. No storage migration or change to live bot strategy. A five-round fixture covered 280 decisions. Both mobile browser profiles passed.
 

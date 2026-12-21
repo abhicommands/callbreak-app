@@ -42,7 +42,7 @@ To check the two bundles locally, run `npm run deploy:check -- --env ""` and `np
 
 ### One-time production reset
 
-Production starts with fresh SQLite storage in `v12-session-ledger`. The Worker binds only to `SessionLedger`. The old `MatchLedger` class stays unbound during reset verification. Keep historical migration tags in place. Future releases preserve current data. The separate `--env preview` Worker continues using its original `Ledger` namespace. Cloudflare branch previews have isolated storage.
+Production uses fresh SQLite storage in `SessionLedger` starting with `v12-session-ledger`. After the switch, `v13-retire-match-ledger` deletes the previous `MatchLedger` namespace with its tables, ledgers and sessions. Keep historical migration tags in place. Future releases preserve current data. The separate `--env preview` Worker continues using its original `Ledger` namespace. Cloudflare branch previews have isolated storage.
 
 ## One link for the group
 
@@ -103,6 +103,8 @@ For a production rollback, set the top-level `BOT_ROLLOUT` variable in `wrangler
 ## Review a game
 
 Open **Callbreak Analyzer** from the home page or visit `/analyzer`. The review runs in a browser worker on your device. It has no live table connection, cannot submit moves and never changes a ledger.
+
+Use **Replay this move** to jump from a decision to the moment the selected card landed. **Replay round** opens the starting hands when reviewing a bid. Closing replay returns to the same decision. This works with downloaded logs as well as ledger history.
 
 - **Game log** reads a single **Game Log → JSON** download locally. Version 1 leaves out payouts and the minimum combined bid. Under **Table rules**, adjust the assumed 5 / 10 / 15 payouts and the minimum of 9 if needed. A side-game file also omits the regular game's earlier scores. Missing rounds start at zero in projections.
 - **Ledger** accepts a 32-character code or a ledger, group or table link. It takes only the code from a link and reads paginated public history from this app. You can open the first report while later games are processed. Side games use the preceding regular scores. The selector lists individual games, and **Across games** summarizes players' choices and flags.
