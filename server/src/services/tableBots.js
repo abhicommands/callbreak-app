@@ -127,6 +127,7 @@ export function decideBid(view) {
 function describe(view, best, second) {
   const { seat, side, bids, wins, round } = view;
   if (best.secure && !second.secure) {
+    if (round < 5) return "This guarantees the call against every legal reply in every remaining layout. The alternative can miss.";
     return "This locks in first place against every legal reply in every remaining layout. The alternative leaves a chance to lose or tie.";
   }
   if (side) {
@@ -136,6 +137,11 @@ function describe(view, best, second) {
       " the " + side.bid + " call. " + (side.bid >= 10 ? "The side pool is doubled." : "Only the caller’s target matters.");
   }
   if (round === 5 && Math.abs(best.lead - second.lead) > .035) {
+    if (best.lead < second.lead && best.loss + .01 < second.loss) {
+      return "Projected payments averaged " + best.loss.toFixed(2) + " versus " + second.loss.toFixed(2) +
+        " with the alternative, counting wins as zero paid. First-place share fell from " +
+        percent(second.lead) + " to " + percent(best.lead) + ".";
+    }
     return "Projected first-place share " + percent(best.lead) + " versus " + percent(second.lead) +
       " with the alternative, including split ties.";
   }
@@ -144,16 +150,27 @@ function describe(view, best, second) {
     return "Needed " + need + " more. This kept the call alive in " + percent(best.made[seat]) +
       " of projected finishes versus " + percent(second.made[seat]) + " with the alternative.";
   }
-  const target = seats.filter(i => i !== seat && wins[i] < bids[i])
-    .sort((a, b) => second.made[b] - best.made[b] - (second.made[a] - best.made[a]))[0];
-  if (target !== undefined && second.made[target] - best.made[target] > .05) {
-    return (need <= 0 ? "Call secured. " : "") + "Seat " + (target + 1) + " made its call in " +
-      percent(best.made[target]) + " of projections versus " + percent(second.made[target]) + " with the alternative.";
+  const swing = i => 2 * bids[i] * (second.made[i] - best.made[i]);
+  const target = seats.filter(i => i !== seat && wins[i] < bids[i] && second.made[i] - best.made[i] > .05)
+    .sort((a, b) => swing(b) - swing(a))[0];
+  if (target !== undefined) {
+    const denial = "Seat " + (target + 1) + " made its call in " + percent(best.made[target]) +
+      " of projections versus " + percent(second.made[target]) + " with the alternative.";
+    if (need <= 0 && best.take[seat] < second.take[seat]) {
+      const recipient = seats.find(i => i !== seat && i !== target && best.take[i] > .5 &&
+        best.take[i] > second.take[i] && second.made[i] >= .9);
+      if (recipient !== undefined) {
+        const status = wins[recipient] >= bids[recipient] ? "already made" : "was likely to make";
+        return "An extra trick adds only 0.1. Seat " + (recipient + 1) + " " + status +
+          " its call and was favored to take this trick. " + denial;
+      }
+    }
+    return (need <= 0 ? "Call secured. " : "") + denial;
   }
   if (round === 5) return "Compared the final payouts, including doubles and special rankings. Projected " +
-    percent(best.take) + " to win this trick.";
+    percent(best.take[seat]) + " to win this trick.";
   return (need > 0 ? "Still needed " + need + ". " : "Call secured. ") + "Projected " +
-    percent(best.take) + " to take this trick and " + percent(best.made[seat]) + " to finish on target.";
+    percent(best.take[seat]) + " to take this trick and " + percent(best.made[seat]) + " to finish on target.";
 }
 
 export function decidePlay(view) {
@@ -179,29 +196,32 @@ export function decidePlay(view) {
   function result(wins) {
     const key = wins[0] * 256 + wins[1] * 16 + wins[2];
     if (!cache.has(key)) {
-      const leaders = [];
-      const values = outcome(view, bids, wins, leaders);
-      cache.set(key, { values, share: leaders[seat] ?? 0 });
+      const forecast = { share: 0, loss: 0 };
+      forecast.values = outcome(view, bids, wins, forecast);
+      cache.set(key, forecast);
     }
     return cache.get(key);
   }
   const options = legal.map(card => {
-    const option = { value: card, utility: card === preferred ? .00001 : 0, made: [0, 0, 0, 0], take: 0, lead: 0,
-      secure: exact && view.round === 5 && !side && !view.rosterChanged };
+    const option = { value: card, utility: card === preferred ? .00001 : 0,
+      made: [0, 0, 0, 0], take: [0, 0, 0, 0], lead: 0, loss: 0,
+      secure: exact && !side && (view.round < 5 ? view.wins[seat] < bids[seat] : !view.rosterChanged) };
     // endgame visits every leaf, including replies its model regards as
-    // mistakes. Never call a sampled or merely likely first place certain.
+    // mistakes. Protect a provable call before the final round, when an
+    // outright win can be more valuable than making the call.
     function score(wins) {
       const state = result(wins);
-      if (state.share !== 1) option.secure = false;
+      if (view.round < 5 ? wins[seat] < bids[seat] : state.share !== 1) option.secure = false;
       return state.values;
     }
     for (const world of deals) {
       const w = world.weight / total;
       const { wins, firstWinner } = exact ? endgame(view, world, card, score) :
         rollout(view, world, state, seat, bids, side, card);
-      const { values, share } = result(wins);
+      const { values, share, loss } = result(wins);
       option.utility += values[seat] * w;
-      if (firstWinner === seat) option.take += w;
+      option.loss += loss * w;
+      option.take[firstWinner] += w;
       for (const i of seats) if (wins[i] >= bids[i]) option.made[i] += w;
       option.lead += w * share;
     }

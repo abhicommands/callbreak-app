@@ -10,6 +10,16 @@
 4. **Distinguish missing trumps from low trumps.** A player void in hearts who can't beat a 10♠ cut has no higher spade. They can still hold 9♠ or lower. Don't assume your next ace is safe.
 5. **Plan for the next lead.** Cash a vulnerable ace before opponents run out of its suit. With several high spades, consider drawing trumps first. With only a few low spades, making yourself void in a short suit may create your best chance to cut.
 
+## When to lead low from A♥ and 2♥
+
+You have the lead with two tricks left. All spades are gone. You have made your call of one. The next player has made five and holds K♥ and a diamond. Your closest rival needs one more for four and holds J♥ and 6♥. The last player has two diamonds. You can deduce these suits and the location of K♥ from earlier cuts and failures to overtake.
+
+**Lead 2♥.** The player who has made five must take the trick with K♥ and lead a diamond. Your rival cannot win either trick. Leading A♥ would take the king and leave you on lead with 2♥. That earns you an extra 0.1 but lets your rival score +4 instead of −4.
+
+Change your call to two and **lead A♥**. Now the same trick turns your −2 into +2. The [decision tests](test/tableBots.test.js) also show how the lead changes when both opponents need one more trick and their standings switch.
+
+Before the final round the bot checks the score gap both now and if both calls succeed. Someone four points behind who bids five against your one can draw level. Blocking their fifth trick can matter just as much as stopping someone who is already level with you.
+
 ## Choosing a bid
 
 Count solid tricks separately from chances. A lone king can fall under the ace. A king with a small card beside it has a better chance of surviving. A long spade suit gives you control later, especially after higher trumps have gone.
@@ -33,13 +43,13 @@ The Worker gives each bot only its hand, the public plays, bids and scores. The 
 
 At the start there are **84,478,098,072,866,400** possible ways to divide the unseen 39 cards among three players. The bot compares bids on 36 possible layouts. It projects cautious, balanced, aggressive and unpredictable players, including occasional surprising legal bids and plays. It compares its options on the same layouts and styles. It updates its predictions after each real play.
 
-For most card decisions it samples 18–44 layouts, or checks them all if fewer remain. It tries each legal card and simulates the rest of the deal. The score considers making its own bid, denying nearby rivals, first place and expected payments. It assumes a split for tied winners and skips final payment estimates if the roster changes.
+For most card decisions it samples 18–44 layouts, or checks them all if fewer remain. It tries each legal card and simulates the rest of the deal. The score considers making its own bid, denying nearby rivals, first place and expected payments. When comparing regular-game standings, it gives outgoing payments 20% more weight than receipts. For example, a small chance of first may be worth passing up if chasing it often means paying for fourth. It assumes a split for tied winners and skips final payment estimates if the roster changes.
 
-In the last two tricks, and sometimes the last three, the bot can search every feasible layout and every legal continuation. It favors a card that guarantees outright first place across all of them in a fixed-roster final round. Otherwise it estimates what each player would choose. A prediction of 100% in a sample can still be wrong.
+In the last two tricks, and sometimes the last three, the bot can search every feasible layout and every legal continuation. In regular rounds 1–4 it protects its own call if a move guarantees it across all those possibilities. In a fixed-roster final round it gives priority to guaranteed outright first place. Otherwise it estimates what each player would choose. A prediction of 100% in a sample can still be wrong.
 
 The pauses of about 1.6 seconds for bids, 1.35 seconds for most plays and 1.1 seconds late in the hand set the pace. A longer timer doesn't expand the search. Open **Game Log → Bot decisions** after a deal to see the chosen action, alternatives and scenario counts. The JSON export carries the same notes.
 
-## Local comparison
+## Local comparison before the call and payment changes
 
 In 1,160 simulated five-round games, one updated bot and one bot from commit `d14fb3a` faced two scripted opponents. Each pair of games swapped the bots' seats on the same deals. The opponents rotated between cautious play, aggressive play and a style that picked a random legal card one turn in four. Ties split first-place credit. Payouts used 5, 10 and 15, including high-call replays.
 

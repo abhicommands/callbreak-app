@@ -129,6 +129,79 @@ function playedTricks(rows) {
   });
 }
 
+test("the opening lead can keep both aces back and change suits with the closest rival", () => {
+  const deal = base({ round: 3, bids: [4, 3, 2, 5] });
+  assert.ok(deal.hand.includes("SA") && deal.hand.includes("HA"));
+  const third = decidePlay({ ...deal, totals: [7, 1, 7, 1] });
+  const fourth = decidePlay({ ...deal, totals: [7, 1, 1, 7] });
+  assert.ok(third.value.startsWith("D"));
+  assert.match(third.reason, /Seat 3 made its call/);
+  assert.ok(fourth.value.startsWith("C"));
+});
+
+test("lead low to a safe player, cash the ace when needed, and track which rival is close", () => {
+  const tricks = playedTricks([
+    "0 SJ S9 S6 SK", "3 SQ SA S7 S8", "0 H3 H4 H8 H10", "3 C9 C10 CK CA",
+    "2 CQ C3 CJ C2", "2 HQ H9 S3 H7", "0 D3 D6 DK S10", "3 C5 C6 C7 S5",
+    "2 DA C8 DQ D9", "2 S4 H5 S2 DJ", "2 D8 C4 D7 D10",
+  ]);
+  const view = base({ seat: 1, round: 3, tricks, hand: ["HA", "H2"], wins: [2, 1, 5, 3],
+    bids: [2, 1, 5, 4], totals: [0, 6, 0, 6] });
+  // Seat 0 cut hearts and seat 3 failed to beat the queen. Only seat 2
+  // can have the king. Seat 3 is out of diamonds, so holds both other
+  // hearts and wins the last trick if the ace strips the king first.
+  const layouts = worlds(view, 90);
+  assert.equal(layouts.length, 3);
+  for (const { hands } of layouts) {
+    assert.ok(hands[2].includes("HK"));
+    assert.deepEqual(hands[3], ["HJ", "H6"]);
+  }
+  const gift = decidePlay(view);
+  assert.equal(gift.value, "H2");
+  assert.equal(gift.alternative, "HA");
+  assert.match(gift.reason, /0\.1.*Seat 3 already made.*Seat 4 made its call in 0%.*100%/);
+  const needed = decidePlay({ ...view, bids: [2, 2, 5, 4] });
+  assert.equal(needed.value, "HA");
+  assert.match(needed.reason, /guarantees the call/);
+
+  // Now either opponent could complete a call. Only their scores change.
+  const contested = { ...view, round: 4, bids: [2, 1, 6, 4] };
+  assert.equal(decidePlay({ ...contested, totals: [0, 12, 12, 0] }).value, "HA");
+  assert.equal(decidePlay({ ...contested, totals: [0, 12, 0, 12] }).value, "H2");
+});
+
+test("before the final round a guaranteed four beats risking a miss to break a six", () => {
+  const tricks = playedTricks([
+    "0 HQ HJ HA H2", "2 H6 H10 H9 S5", "1 C6 CQ C10 CA", "0 H3 S8 S9 H5",
+    "2 D3 D7 D9 DJ", "1 S2 S10 S7 SQ", "0 S3 S6 SK H7", "2 SJ H8 S4 SA",
+    "1 C5 C9 CJ C4", "3 C8 D8 CK C7", "1 C3 D4 C2 H4",
+  ]);
+  const view = base({ seat: 2, round: 3, tricks, hand: ["DA", "DQ"], wins: [2, 5, 3, 1],
+    trick: [{ seat: 1, card: "D2" }], bids: [2, 6, 4, 1], totals: [0, 6, 6, 0] });
+  const choice = decidePlay(view);
+  assert.equal(choice.samples, 12);
+  assert.equal(choice.value, "DA");
+  assert.equal(choice.alternative, "DQ");
+  assert.match(choice.reason, /guarantees the call/);
+});
+
+test("a long shot at first can be too expensive when lower places pay more", () => {
+  const tricks = playedTricks([
+    "0 D9 DQ DK D2", "2 H3 H9 HK HA", "1 D4 DA D6 D3", "2 HJ H2 HQ H4",
+    "0 SJ SK SA S7", "2 D5 S9 DJ D8", "3 CQ CA C6 C7", "0 H5 H6 H10 S3",
+    "3 C4 C10 C8 CJ", "2 D10 S10 H8 S8", "3 C5 C3 S4 CK",
+  ]);
+  const view = base({ seat: 1, round: 5, tricks, hand: ["H7", "S5"], wins: [2, 2, 4, 3],
+    bids: [2, 2, 4, 4], totals: [13, 13, 10, 16],
+    previousPoints: [[3, 3, 4, 3], [3, 4, 3, 3], [3, 1, 2, 4], [4, 5, 4, 3]] });
+  const choice = decidePlay(view);
+  assert.equal(choice.samples, 9);
+  assert.equal(choice.value, "H7");
+  assert.match(choice.reason, /payments averaged 10\.36 versus 13\.50.*10% to 0%/);
+  assert.equal(decidePlay({ ...view, weights: [5, 5, 5] }).value, "S5");
+  assert.equal(decidePlay({ ...view, weights: [0, 0, 0] }).value, "S5");
+});
+
 test("the same two-card endgame changes with the standings once the bot is safe", () => {
   const tricks = playedTricks([
     "2 S6 S7 S9 SJ", "1 H2 H5 H7 H10", "0 C8 SQ C10 C3", "1 H3 HJ H4 HA",

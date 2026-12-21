@@ -128,9 +128,9 @@ export function rollout(view, world, initial, first, bidTargets, side, card) {
 // Project the payout if these standings held. Early in the match there
 // are still many chances to recover. In the fifth round rank and doubles
 // dominate, including the two house-rule combinations and split first.
-export function evaluate(view, bids, wins, auto = false, leaders) {
+export function evaluate(view, bids, wins, auto = false, forecast) {
   const points = seats.map(i => auto ? bids[i] + .1 : calcPoints(bids[i], wins[i]));
-  return positionValue(view, points, leaders);
+  return positionValue(view, points, forecast, bids);
 }
 
 // Shared by live search and the offline review of possible finishes.
@@ -155,29 +155,39 @@ export function projectedStandings(view, points) {
 
 // A side game keeps the current position and replays the regular deal.
 // Its incremental value must be compared from the same starting scores.
-export function positionValue(view, points = [0, 0, 0, 0], leaders) {
+export function positionValue(view, points = [0, 0, 0, 0], forecast, bids) {
   const { first, order, payout } = projectedStandings(view, points);
   const pool = view.weights[0] + view.weights[1] + view.weights[2];
   const final = view.round === 5;
   return seats.map(i => {
     const lead = first.includes(i) ? 1 / first.length : 0;
-    if (leaders) leaders[i] = lead;
-    const money = pool && !view.rosterChanged ? payout[i] / pool : 0;
+    // A risky line with the same average return can still cost more in
+    // losing games. Give payments 20% extra weight when comparing plays.
+    const net = pool && !view.rosterChanged ? payout[i] / pool : 0;
+    const money = net + .2 * Math.min(0, net);
+    if (forecast && i === view.seat) {
+      forecast.share = lead;
+      forecast.loss = net < 0 ? -payout[i] * (view.stake ?? 1) : 0;
+    }
     const rank = order.indexOf(i);
     if (final) return 16 * money + 6 * lead - (lead ? 0 : .18 * rank) + .012 * points[i];
     // Taking one trick from a close rival can swing their result from
     // +bid to -bid. Handing it to a distant, safe player costs much less.
     let pressure = 0;
     for (const j of seats) if (j !== i) {
-      const gap = Math.abs(view.totals[j] - view.totals[i]);
+      // A player several points behind can be the closest rival once
+      // this deal posts. Use the same threat weight for success and a
+      // miss so the swing of breaking that player's call stays intact.
+      const distance = view.totals[j] - view.totals[i];
+      const gap = bids ? Math.min(Math.abs(distance), Math.abs(distance + bids[j] - bids[i])) : Math.abs(distance);
       pressure += points[j] / (1 + gap / (6 - view.round));
     }
     return points[i] - .21 * pressure + (view.round ** 2 / 4) * money + .18 * view.round * lead;
   });
 }
 
-export function outcome(view, bids, wins, leaders) {
-  if (!view.side) return evaluate(view, bids, wins, false, leaders);
+export function outcome(view, bids, wins, forecast) {
+  if (!view.side) return evaluate(view, bids, wins, false, forecast);
   const { bidder, bid } = view.side;
   const made = wins[bidder] >= bid;
   // The three opponents have the same interest in breaking the side call.
