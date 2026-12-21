@@ -71,8 +71,8 @@ test("one ledger keeps manual and online games, identities, history, and balance
       await card.getByRole("button", { name: "Set Actuals (sum 13)", exact: true }).click();
     }
     await creator.getByRole("button", { name: "Resolve Game (apply payouts)" }).click();
-    await creator.getByRole("button", { name: "Balances", exact: true }).tap();
-    await expect(creator.getByRole("heading", { name: "This Game Settlement (Applied)" })).toBeVisible();
+    await creator.getByRole("button", { name: "History", exact: true }).tap();
+    await expect(creator.getByRole("heading", { name: "Game payouts" })).toBeVisible();
     const manual = await read("snapshot");
     await creator.close();
 
@@ -119,13 +119,15 @@ test("one ledger keeps manual and online games, identities, history, and balance
     const onlineBidderOrder = actors[0].view.scores.game.roundInfo[1].bidderOrder;
     const sideRecord = await read("history/2-1");
     if (process.env.TABLE_SCREENSHOTS) await owner.screenshot({ path: `.tooling/screens/${info.project.name}-finish.png`, scale: "css" });
+    const pageCount = owner.context().pages().length;
     await owner.getByRole("link", { name: "Open ledger" }).first().tap();
-    await expect(owner).toHaveURL(ledgerUrl);
-
-    await owner.getByRole("button", { name: "Game history", exact: true }).tap();
+    const tableLedger = owner.getByRole("dialog", { name: "Table ledger" });
+    await expect(tableLedger).toBeVisible();
+    await expect(tableLedger.getByRole("button", { name: "History", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(owner.context().pages()).toHaveLength(pageCount);
     for (const [gameId, number, round] of [["2", 2, 5], ["2-1", 3, 1]]) {
       await owner.getByLabel("Past game").selectOption(gameId);
-      const article = owner.locator(".game-record");
+      const article = tableLedger.locator(".game-record");
       await expect(article.getByRole("heading", { name: new RegExp("^Game " + number + " ·") })).toBeVisible();
       const scorecard = article.getByRole("table", { name: "Scorecard" });
       await expect(scorecard.locator("tbody tr")).toHaveCount(round);
@@ -200,15 +202,16 @@ test("one ledger keeps manual and online games, identities, history, and balance
         manual.summary.payouts[id] + side.payouts[id] + regular.ledger.summary.regularPayouts[id]);
     }
 
-    await owner.getByRole("button", { name: "Play in person", exact: true }).tap();
-    await owner.getByRole("button", { name: "Create in-person game" }).tap();
+    await tableLedger.getByRole("button", { name: "Play", exact: true }).tap();
+    await tableLedger.getByRole("button", { name: "Play in person", exact: true }).tap();
+    await tableLedger.getByRole("button", { name: "Create in-person game" }).tap();
     await expect(owner.getByText("Game 4", { exact: true }).first()).toBeVisible();
     const resumed = await read("snapshot");
     expect(resumed.game.players).toEqual(manual.game.players);
     expect(resumed.game.roundInfo[1].dealerId).toBe(online.game.roundInfo[5].bidderOrder[0]);
     expect(resumed.summary.payouts).toEqual(online.summary.payouts);
     expect((await read("history")).games.map((entry) => entry.gameId)).toEqual(["1", "2", "2-1", "3"]);
-    await owner.getByRole("button", { name: "View Game History", exact: true }).tap();
+    await owner.getByRole("button", { name: "History", exact: true }).tap();
     await owner.getByLabel("Past game").selectOption("1");
     await expect(owner.locator(".game-record h3").first()).toHaveText(/^Game 1 ·/);
     await expect(owner.locator(".game-record").getByRole("button", { name: "Game Log" })).toHaveCount(0);

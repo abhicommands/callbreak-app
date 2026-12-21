@@ -135,10 +135,10 @@ test("spectators see played cards only, request one shared hand, and hosts assig
     await expect(blocked.getByRole("region", { name: "Your hand" })).toHaveCount(0);
     await blocked.getByRole("link", { name: "Open ledger" }).tap();
     await expect(blocked.getByText(/Table locked/)).toBeVisible();
-    await expect(blocked.getByRole("link", { name: "Resume online game" })).toHaveCount(0);
+    await expect(blocked.getByRole("link", { name: "Spectate game" })).toHaveCount(0);
     await expect(blocked.getByRole("button", { name: "Join as player" })).toHaveCount(0);
     await manage.getByRole("button", { name: "Unlock table" }).tap();
-    await expect(blocked.getByRole("link", { name: "Resume online game" })).toBeVisible();
+    await expect(blocked.getByRole("link", { name: "Spectate game" })).toBeVisible();
   } finally {
     await Promise.all(contexts.map(context => context.close()));
     await worker.dispose();

@@ -1204,8 +1204,10 @@ export class OnlineTable {
       }
       const blocked = room.phase !== "ended" && blockedReason(room, token);
       if (!route && blocked) return json({ phase: "blocked", blocked, hasLedger: room.hasLedger });
+      const ownSeat = token && room.phase !== "ended" ? occupied(room).find(p => p.token === token) : undefined;
       if (!route) return json({ name: room.name, phase: room.phase, host, owner, hasLedger: room.hasLedger,
-        seated: room.phase !== "ended" && occupied(room).some(p => p.token === token && !p.left),
+        seated: Boolean(ownSeat && !ownSeat.left),
+        ...(ownSeat?.left && { away: true, revision: room.revision }),
         ...(owner && { hostId: Object.entries(this.memberTokens()).find(([, code]) => code === room.host)?.[0] }),
         ...(room.phase === "ended" && host ? { revision: room.revision, scores: this.ledger.snapshot() } : {}) });
     }
@@ -1215,7 +1217,7 @@ export class OnlineTable {
     const token = await digest(bearer(request));
     const { data } = await readJson(request, 4096);
     const fields = asObject(data, route === "setup" ? ["name", "player", "recovery", "settings"] :
-      route === "join" ? ["name"] : route === "recover" ? ["newToken"] :
+      route === "join" ? ["name", "watch"] : route === "recover" ? ["newToken"] :
         ["revision", "turnVersion", "gameIndex", "action", "value", "requestId", "target", "replace"]);
     const replacement = route === "setup" ? await backupVerifier(fields.recovery) :
       route === "recover" ? await digest(credential(fields.newToken)) : "";
@@ -1291,7 +1293,9 @@ export class OnlineTable {
           } else if (route === "join") {
             const name = nameFor(fields.name);
             assert(name === fields.name, 400, "Enter your exact name without extra spaces.");
+            assert(fields.watch === undefined || fields.watch === true, 400, "Invalid spectator option.");
             const existing = occupied(room).find(player => player.token === token);
+            assert(!fields.watch || !existing, 409, "This device already has a seat. Return to the game.");
             if (existing) {
               assert(existing.name === name, 409, "This device already has another seat.");
               if (!existing.left) return { status: 200 };
@@ -1309,11 +1313,13 @@ export class OnlineTable {
             const saved = this.ledger.roster().players.find(p => p.name === name);
             const known = this.knownPlayer(token);
             assert(!saved?.bot && !matching?.bot && (!known || known.name === name), 409, "Use your own registered human name.");
+            // A request to watch must never reclaim a name or take an empty seat.
+            assert(!fields.watch || !matching, 409, "This player has a seat. Use another name to watch.");
             if (matching) {
               assert(!saved || saved.id === matching.id, 409, "Choose a unique human player name.");
               this.limitClaims(at);
               this.assignToken(room, matching.id, token, at);
-            } else if (free !== -1 && (room.phase === "lobby" || (room.hasLedger && betweenDeals(room) && saved))) {
+            } else if (!fields.watch && free !== -1 && (room.phase === "lobby" || (room.hasLedger && betweenDeals(room) && saved))) {
               room.seats[free] = this.joinedPlayer(room, token, name, at);
             } else {
               // A spectator has no seat and does not assume a ledger identity.

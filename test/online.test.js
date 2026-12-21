@@ -1030,6 +1030,42 @@ test("new groups need no backup codes and the same name reclaims a departed lobb
   assert.equal((await game.request(game.path + "/recover", { player: host, body: { newToken: hex(32) } })).status, 403);
 });
 
+test("ledger visitors can watch without taking a seat and only the departing device sees its return option", async t => {
+  const worker = await localWorker();
+  t.after(() => worker.dispose());
+  await worker.start();
+  const game = harness(t, worker.origin);
+  const [host, guest, ...others] = game.players;
+  await game.setup();
+  const watcher = game.actor("Visitor");
+  const watch = player => game.request(game.path + "/join", { player, body: { name: player.name, watch: true } });
+  assert.equal((await watch(game.actor(host.name))).status, 409);
+  assert.equal((await watch(host)).status, 409);
+  assert.equal((await watch(watcher)).status, 200);
+  await watcher.connect();
+  assert.equal(watcher.view.spectating, true);
+  assert.equal(watcher.view.seats.filter(Boolean).length, 1);
+  for (const player of [guest, ...others]) await game.join(player);
+  await waitFor(() => host.view.seats.every(seat => seat?.online));
+  await game.apply(host, "start");
+  await waitFor(() => guest.view.hand?.length === 13 && watcher.view.phase === "bidding");
+  assert.deepEqual(watcher.view.hand, []);
+  assert.equal(watcher.view.seat, -1);
+  const hand = guest.view.hand;
+  await game.apply(guest, "leave");
+  const { data } = await game.request(game.path, { player: guest });
+  assert.equal(data.seated, false);
+  assert.equal(data.away, true);
+  assert.equal(data.revision, guest.view.revision);
+  assert.equal((await game.request(game.path)).data.away, undefined);
+  assert.equal((await game.request(game.path, { player: watcher })).data.away, undefined);
+  assert.equal((await watch(game.actor(guest.name))).status, 409);
+  assert.equal((await game.command(watcher, "return")).status, 403);
+  await game.apply(guest, "return", { revision: data.revision });
+  assert.deepEqual(guest.view.hand, hand);
+  assert.equal((await game.request(game.path, { player: guest })).data.seated, true);
+});
+
 test("spectators see public cards, can view one consenting hand, and hosts can lock and manage the table", async t => {
   const worker = await localWorker();
   t.after(() => worker.dispose());

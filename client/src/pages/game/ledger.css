@@ -249,3 +249,38 @@
 [data-theme=dark] .ledger-page .game-log header { border-color: var(--line); }
 [data-theme=dark] .ledger-page :is(.log-scroll,.log-scroll th:first-child) { background: var(--tint); box-shadow: none; }
 [data-theme=dark] .ledger-page .game-log::backdrop { background: #060814ba; }
+
+.ledger-meta .sync-state { margin-left: auto; }
+.ledger-mast .ledger-more {
+  background: #fff1; color: #fff7da; width: 44px; border: 1px solid #fff3;
+  border-radius: 12px; letter-spacing: 2px; font-size: 15px; padding: 0;
+}
+.ledger-mast .ledger-more[aria-expanded="true"] { color: #083f36; background: #ffecbf; }
+.ledger-page #spectate { scroll-margin-top: 64px; }
+.ledger-page .ledger-play { max-width: 760px; margin-inline: auto; }
+.ledger-page .ledger-mast { position: relative; }
+.ledger-page .ledger-meta { padding-right: 50px; min-height: 24px; }
+.ledger-mast .ledger-more { position: absolute; top: 10px; right: 10px; }
+.table-ledger {
+  padding: 0; width: min(100%,850px); max-width: 100%; height: min(100dvh,900px); max-height: 100dvh;
+  color: var(--ink); background: var(--bg); border-radius: 20px; border: 0;
+  overscroll-behavior: contain; overflow: auto;
+}
+.table-ledger::backdrop { background: #021b19c7; }
+.table-ledger .ledger-page { margin-top: 10px !important; }
+.table-ledger-bar {
+  position: sticky; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center;
+  z-index: 5; padding: max(4px,env(safe-area-inset-top)) 12px 4px;
+  background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.table-ledger-bar button {
+  color: var(--link); background: transparent; border: 0; min-height: 44px;
+  font: 700 .94rem system-ui, sans-serif; display: flex; align-items: center; gap: 6px;
+  cursor: pointer; touch-action: manipulation;
+}
+.table-ledger-bar button span { font-size: 1.65rem; }
+.table-ledger-bar strong { color: var(--warning); background: var(--warning-surface); padding: 6px 10px; border-radius: 20px; font-size: .87rem; }
+.table-ledger .ledger-jumps { top: calc(max(4px,env(safe-area-inset-top)) + 49px); }
+@media (max-width: 850px), (max-height: 600px) {
+  .table-ledger { border-radius: 0; }
+}

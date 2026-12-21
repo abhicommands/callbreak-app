@@ -86,22 +86,50 @@ function NextGame({ game, ownerId, busy, start, nextPlayerId }) {
   </>;
 }
 
-function LockedTable({ id }) {
-  const [seated, setSeated] = useState(false);
+function TableEntry({ id, locked, lobby }) {
+  const [access, setAccess] = useState(null);
+  const [notice, setNotice] = useState("");
+  const [returning, setReturning] = useState(false);
+  const navigate = useNavigate();
+  const path = tablePath(id);
+  const token = localStorage.getItem(seatKey(id));
   useEffect(() => {
-    const token = localStorage.getItem(seatKey(id));
     if (!token) return;
-    let active = true;
-    request(tablePath(id), { token }).then(view => {
-      if (active) setSeated(Boolean(view.seated));
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [id]);
-  return seated ? <Link className="ledger-primary" to={"/play/" + id}>Resume online game</Link>
-    : <p className="ledger-note">Table locked · You can still view the ledger.</p>;
+    const controller = new AbortController();
+    request(path, { token, signal: controller.signal }).then(setAccess).catch(() => {
+      if (!controller.signal.aborted) setAccess({});
+    });
+    return () => controller.abort();
+  }, [path, token]);
+
+  async function resume() {
+    setReturning(true);
+    try {
+      const current = await request(path, { token });
+      setAccess(current);
+      if (current.away) await request(path + "/command", {
+        token, key: crypto.randomUUID(), body: { revision: current.revision, action: "return" },
+      });
+      if (current.seated || current.away) navigate("/play/" + id);
+      else setNotice("This seat is no longer available.");
+    } catch (err) { setNotice(err.message); }
+    finally { setReturning(false); }
+  }
+
+  if (token && !access) return <p role="status">Checking your seat…</p>;
+  if (access?.seated) return <Link className="ledger-primary" to={"/play/" + id}>Return to game</Link>;
+  if (access?.away) return <><button className="ledger-primary" disabled={returning} onClick={resume}>Return to game</button>
+    {notice && <p role="alert">{notice}</p>}</>;
+  if (locked || access?.blocked) return <p className="ledger-note">{locked
+    ? "Table locked · You can still view the ledger." : access.blocked}</p>;
+  return <>
+    {lobby && <Link className="ledger-primary" to={"/play/" + id}>Join table</Link>}
+    <Link className="ledger-primary" to={"/play/" + id + "?watch=1"}>Spectate game</Link>
+    {notice && <p role="status">{notice}</p>}
+  </>;
 }
 
-export default function PlayActions({ snapshot, editorKey, hostId, busy, command, openRound, onPlay, onBalances }) {
+export default function PlayActions({ snapshot, editorKey, hostId, busy, command, openRound, onPlay, onBalances, onHistory, onReturn }) {
   const { game, summary, onlineTable, tableEnded, tablePhase, tableLocked, nextPlayerId } = snapshot;
   const navigate = useNavigate();
   const [notice, setNotice] = useState("");
@@ -120,7 +148,8 @@ export default function PlayActions({ snapshot, editorKey, hostId, busy, command
         navigate("/play/" + id);
       } else {
         localStorage.setItem(editorStorageKey(id), editorKey);
-        if (action === "start-in-person") {
+        if (onReturn) navigate("/ledger/" + id, { replace: true });
+        else if (action === "start-in-person") {
           requestAnimationFrame(() => document.getElementById("deal-1")?.scrollIntoView({ block: "start" }));
         } else window.scrollTo(0, 0);
       }
@@ -132,8 +161,14 @@ export default function PlayActions({ snapshot, editorKey, hostId, busy, command
       <p className="ledger-note">This backup contains recorded scores and completed deals. Private hands stay on the original table.
         To play here, <a href="#balances" onClick={onBalances}>end the current game under Balances</a> and choose a new game.</p>}
     {onlineTable && !tableEnded && <div className="play-actions">
-      {tableLocked ? <LockedTable id={id} /> :
-        <Link className="ledger-primary" to={"/play/" + id}>{finished ? "Online table" : "Resume online game"}</Link>}
+      {onReturn ? <button className="ledger-primary" onClick={onReturn}>Return to game</button>
+        : <TableEntry key={String(tableLocked) + tablePhase} id={id} locked={tableLocked} lobby={tablePhase === "lobby"} />}
+    </div>}
+    {finished && <div className="play-actions">
+      <button onClick={onHistory}>View game results</button>
+    </div>}
+    {!online && !finished && !editorKey && <div className="play-actions">
+      <a className="ledger-primary" href="#spectate">Spectate game</a>
     </div>}
     {!online && !finished && editorKey && <div className="play-actions">
       {game.canChooseMode ?

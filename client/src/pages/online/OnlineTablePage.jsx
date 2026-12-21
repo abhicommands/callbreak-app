@@ -1,6 +1,7 @@
 import { readTableSettings } from "./readTableSettings.js";
 import React, { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import TableLedger from "./TableLedger.jsx";
 import { ledgerPath, randomHex, request } from "../../api.js";
 import useExpandedTable from "./useExpandedTable.js";
 import touchButtonRef from "./touchButtonRef.js";
@@ -91,6 +92,8 @@ export function OnlineTablePage({ tableId }) {
 
 function Room({ tableId }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const watchingOnly = new URLSearchParams(location.search).get("watch") === "1";
   const [token] = useState(() => {
     const key = seatKey(tableId);
     const existing = localStorage.getItem(key);
@@ -114,9 +117,18 @@ function Room({ tableId }) {
   const requests = view?.handRequests?.filter(entry => entry.status === "pending").length ?? 0;
   const watching = view?.spectators?.length ?? 0;
   const sharing = view?.handRequests?.some(entry => entry.status === "approved");
-  const keepGameOpen = inGame && view.phase !== "finished";
+  function openLedger(event) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return;
+    event.preventDefault();
+    event.currentTarget.closest("dialog")?.close();
+    navigate({ search: location.search, hash: "#ledger" }, { state: { tableLedger: tableId } });
+  }
+  function closeLedger() {
+    if (location.state?.tableLedger === tableId) navigate(-1);
+    else navigate({ search: location.search, hash: "" }, { replace: true });
+  }
   const ledgerLink = view?.hasLedger && <Link to={`/ledger/${tableId}`}
-    target={keepGameOpen ? "_blank" : undefined} rel={keepGameOpen ? "noopener noreferrer" : undefined}>Open ledger</Link>;
+    onClick={inGame ? openLedger : undefined}>Open ledger</Link>;
   const [released, setReleased] = useState(0);
   const revealUntil = view?.revealUntil;
   const revealing = between && revealUntil > view?.now && released !== revealUntil;
@@ -214,11 +226,11 @@ function Room({ tableId }) {
   function join(event) {
     event.preventDefault();
     const name = String(new FormData(event.currentTarget).get("name"));
-    submit(() => post("join", { name }));
+    submit(() => post("join", { name, ...(watchingOnly && { watch: true }) }));
   }
 
   const openMenu = () => menu.current.showModal();
-  const inviteUrl = new URL(`/ledger/${tableId}`, location.href).href;
+  const inviteUrl = new URL(`/ledger/${tableId}`, window.location.href).href;
 
   function backup() {
     submit(async () => {
@@ -252,7 +264,7 @@ function Room({ tableId }) {
               <span>{requests ? "Hand request" : "Sharing"}</span>
             </button>
           : <h1>{view.name}</h1>)}
-        {live && board && <Leaderboard view={view} board={board} tableId={tableId} />}
+        {live && board && <Leaderboard view={view} board={board} tableId={tableId} onLedger={openLedger} />}
         {live && view.playedCards && <CardCounter played={view.playedCards} />}
         {live && !revealing && view.host && <button ref={touchButtonRef} className="table-icon" disabled={!ready}
           aria-label={view.sleeping ? "Resume table" : view.pausedBy ? "Resume game" : "Pause game"}
@@ -333,10 +345,11 @@ function Room({ tableId }) {
           {!seated && !spectating && (
             <section className="online-panel">
               <form className="online-actions" onSubmit={join}>
-                {view.seats.every(player => player?.reserved) ? <p>Table full. Join as a spectator or return with your registered name.</p>
+                {watchingOnly ? <p>Choose a name to watch the table. No seat will be taken.</p>
+                  : view.seats.every(player => player?.reserved) ? <p>Table full. Join as a spectator or return with your registered name.</p>
                   : view.hasLedger && <p>Use your registered name to return. New players can watch until the host assigns a seat.</p>}
                 <label>Your name<input name="name" autoCapitalize="none" spellCheck={false} defaultValue={view.savedName ?? ""} required maxLength={80} autoComplete="nickname" /></label>
-                <button disabled={!ready}>Join table</button>
+                <button disabled={!ready}>{watchingOnly ? "Spectate game" : "Join table"}</button>
               </form>
             </section>
           )}
@@ -394,6 +407,8 @@ function Room({ tableId }) {
           </details>
         ) : null}
       </TableMenu>
+      {view?.hasLedger && location.hash === "#ledger" && <TableLedger tableId={tableId} onReturn={closeLedger}
+        turn={live && !spectating && view.turn === view.seat && !view.pausedBy && !view.sleeping} />}
     </main>
   );
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gameLogExport } from "../client/src/pages/game/components/gameLogExport.js";
+import { finalFrame, frameAt, TRICK_FRAMES } from "../client/src/pages/replay/frames.js";
 import { applyCommand, createGame, historyFor } from "../server/src/services/gameService.js";
 
 test("analytics JSON keeps side games, scores and actual card players separate from private ledger data", () => {
@@ -39,6 +40,19 @@ test("analytics JSON keeps side games, scores and actual card players separate f
     }, 103 + round);
   }
   const record = historyFor(game);
+  for (const round of record.logs) {
+    assert.deepEqual(frameAt(round, 0).seats.map(seat => seat.cards.length), [13, 13, 13, 13]);
+    assert.equal(frameAt(round, TRICK_FRAMES).seats[0].holder.name, "Substitute");
+    for (let frame = 0; frame <= finalFrame(round); frame++) {
+      const { seats, index, plays, winner } = frameAt(round, frame);
+      const played = round.tricks.slice(0, index).flatMap(trick => trick.plays).concat(plays);
+      const cards = [...seats.flatMap(seat => seat.cards), ...played.map(p => p.card)];
+      assert.equal(cards.length, 52);
+      assert.equal(new Set(cards).size, 52);
+      assert.equal(seats[0].won, Math.floor(played.length / 4));
+      assert.equal(winner?.seat, plays.length === 4 ? 0 : undefined);
+    }
+  }
   record.logs[0].players[0].token = "private-token";
   const regular = gameLogExport(record);
   assert.deepEqual(regular.rounds.map(r => r.round), [1, 2]);

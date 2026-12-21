@@ -50,16 +50,20 @@ test("a phone shows 13 recognizable cards in one row, keeps play open for the le
       .toEqual([390, 730]);
 
     const tableUrl = page.url();
+    expect(tableUrl).toBe(ledgerUrl.replace("/ledger/", "/play/"));
     await page.getByRole("button", { name: "Scores", exact: true }).tap();
     const scores = page.getByRole("dialog", { name: "Live scores" });
-    const newTab = context.waitForEvent("page");
+    const pageCount = context.pages().length;
     await scores.getByRole("link", { name: "Go to ledger" }).tap();
-    const ledger = await newTab;
-    await expect(ledger).toHaveURL(ledgerUrl);
+    const ledger = page.getByRole("dialog", { name: "Table ledger" });
+    await expect(ledger).toBeVisible();
     await expect(ledger.getByRole("table", { name: "Scorecard" })).toBeVisible();
-    await ledger.close();
+    await expect(ledger.getByRole("button", { name: "History", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await ledger.getByRole("button", { name: "Back to game" }).tap();
+    expect(context.pages()).toHaveLength(pageCount);
     await expect(page).toHaveURL(tableUrl);
-    await scores.getByRole("button", { name: "Close scores" }).tap();
+    await expect(scores).not.toBeVisible();
+    await expect(ledger).toHaveCount(0);
     await expect(hand).toHaveCount(13);
     const mine = page.locator('.match-seat[data-seat="south"]');
     const id = await mine.getAttribute("data-player-id");

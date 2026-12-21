@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ledgerPath, request } from "../../../api.js";
+import GameReplay from "../../replay/GameReplay.jsx";
+import { playable, TRICK_FRAMES } from "../../replay/frames.js";
 import { gameLogExport, logPlayers, suits } from "./gameLogExport.js";
 import BotDecisions from "./BotDecisions.jsx";
 import "./gameLogExport.css";
 
-function TrickCard({ trick, seat, player }) {
+function TrickCard({ trick, seat, player, onReplay }) {
   const index = trick.plays.findIndex((play) => play.seat === seat);
   const play = trick.plays[index];
   const [pip, suit] = suits[play.card[0]];
@@ -13,9 +14,9 @@ function TrickCard({ trick, seat, player }) {
   const caller = play.name || player.name;
   const description = [caller, rank + " of " + suit, index === 0 && "lead", winner && "winner"].filter(Boolean).join(", ");
   return <td aria-label={description} title={description}>
-    <span className="record-card" data-suit={play.card[0]} data-won={winner || undefined} data-led={index === 0 || undefined}>
+    <button type="button" aria-label={"Replay " + description} onClick={() => onReplay(index)} className="record-card" data-suit={play.card[0]} data-won={winner || undefined} data-led={index === 0 || undefined}>
       {rank}<span>{pip}</span>
-    </span>
+    </button>
     {caller !== player.name && <small>{caller}</small>}
   </td>;
 }
@@ -30,7 +31,7 @@ function downloadLog(record) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function LogViewer({ record, onClose }) {
+function LogViewer({ record, onClose, onReplay }) {
   const { logs } = record;
   const number = record.displayNumber ?? record.gameIndex;
   const [index, setIndex] = useState(logs.length - 1);
@@ -46,7 +47,9 @@ function LogViewer({ record, onClose }) {
   return <dialog ref={dialog} aria-label={"Game " + number + " log"} className="game-log"
     onCancel={onClose}>
     <header>
-      <strong>Game {number} · Game Log</strong>
+      <strong>Game {number}<span> · Game Log</span></strong>
+      {playable(deal) && <button type="button" className="log-replay" onClick={() => onReplay(deal.round, 0)}>
+        <span aria-hidden="true">▶</span> Replay</button>}
       <button type="button" className="log-export" aria-label="Export game log as JSON"
         title="Download all completed rounds as JSON" onClick={() => downloadLog(record)}>
         <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none"
@@ -83,7 +86,8 @@ function LogViewer({ record, onClose }) {
                   <span className="log-count">{player.wins}/{player.bid ?? "–"}</span>
                 </span>
               </th>
-              {deal.tricks.map((trick, i) => <TrickCard key={i} trick={trick} seat={seat} player={player} />)}
+              {deal.tricks.map((trick, i) => <TrickCard key={i} trick={trick} seat={seat} player={player}
+                onReplay={position => onReplay(deal.round, i * TRICK_FRAMES + position + 1)} />)}
             </tr>)}
           </tbody>
         </table>
@@ -94,32 +98,28 @@ function LogViewer({ record, onClose }) {
   </dialog>;
 }
 
-export default function GameLog({ record, currentGame }) {
+export default function GameLog({ record }) {
   const [opened, setOpened] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState("");
-  const { seriesId, gameId } = record ?? currentGame;
-  const hasLog = record ? record.logs?.length : currentGame.hasGameLog ||
-    Object.values(currentGame.roundData).some((deal) => deal.status === "PLAYED");
-  if (!hasLog) return null;
+  const [replay, setReplay] = useState(null);
+  if (!record.logs?.length) return null;
 
-  async function viewLog() {
-    setLoading(true);
-    setMessage("");
-    try {
-      const selected = record ?? await request(ledgerPath(seriesId) + "/history/" + gameId);
-      if (selected.logs?.length) setOpened(selected);
-      else setMessage("Card history isn’t available for this game.");
-    } catch (error) {
-      setMessage(error.message);
-    } finally {
-      setLoading(false);
-    }
+  function watch(startRound, startFrame = 0) {
+    // Keep this recording fixed if a new round finishes during playback.
+    const source = opened ?? record;
+    setReplay({
+      number: source.displayNumber ?? source.gameIndex, startRound, startFrame,
+      rounds: source.logs.map(log => ({ ...log, players: logPlayers(source, log) })),
+    });
   }
 
   return <>
-    <button className="ledger-primary" disabled={loading} onClick={viewLog}>Game Log</button>
-    {message && <p role="status">{message}</p>}
-    {opened && <LogViewer record={opened} onClose={() => setOpened(null)} />}
+    <div className="log-actions">
+      <button className="ledger-primary" onClick={() => setOpened(record)}>Game Log</button>
+      {record.logs.some(playable) && <button className="ledger-primary" onClick={() => watch()}>
+        <span aria-hidden="true">▶</span> Replay game
+      </button>}
+    </div>
+    {opened && <LogViewer record={opened} onClose={() => setOpened(null)} onReplay={watch} />}
+    {replay && <GameReplay {...replay} onClose={() => setReplay(null)} />}
   </>;
 }

@@ -8,14 +8,12 @@ import ErrorBanner from "./components/ErrorBanner.jsx";
 import RoundEditor from "./components/RoundEditor.jsx";
 import PayoutLeaderboard from "./components/PayoutLeaderboard.jsx";
 import Scorecard from "./components/Scorecard.jsx";
-import SettlementCard from "./components/SettlementCard.jsx";
 import GameHistory from "./components/GameHistory.jsx";
 import SeatingControls from "./components/SeatingControls.jsx";
 import AdminActions from "./components/AdminActions.jsx";
 import GameSettingsPanel from "./components/GameSettingsPanel.jsx";
 import LedgerAccess from "./components/LedgerAccess.jsx";
 import TieSettlement from "./components/TieSettlement.jsx";
-import { OnlineLedger } from "../online/OnlineLedger.jsx";
 import LedgerControls from "./components/LedgerControls.jsx";
 import { seatKey, tablePath } from "../online/useTable.js";
 import PlayerClaim from "./components/PlayerClaim.jsx";
@@ -25,14 +23,14 @@ import "./ledger.css";
 function sectionFromLink() {
   const hash = window.location.hash;
   if (hash === "#balances") return "Balances";
-  if (hash === "#game-history") return "History";
+  if (hash === "#game-history" || hash === "#standings") return "History";
   if (hash === "#settings" || hash === "#ledger-access") return "More";
-  return "Game";
+  return "Play";
 }
 
 const emptyRound = { bids: {}, actuals: {}, points: {} };
 
-export default function GamePage({ seriesId }) {
+export default function GamePage({ seriesId, onReturn }) {
   const navigate = useNavigate();
   const path = ledgerPath(seriesId);
   const { snapshot, error, connected, acceptSnapshot } = useGameSubscription(seriesId);
@@ -42,7 +40,7 @@ export default function GamePage({ seriesId }) {
   const [hostId, setHostId] = useState(null);
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [section, setSection] = useState(sectionFromLink);
+  const [section, setSection] = useState(() => onReturn ? "History" : sectionFromLink());
   const [selection, setSelection] = useState(null);
   const pending = useRef(null);
 
@@ -100,7 +98,7 @@ export default function GamePage({ seriesId }) {
   const gameId = game?.gameId;
   const settled = game?.settlementApplied;
   useEffect(() => {
-    if (!gameId) return;
+    if (!gameId || onReturn) return;
     function followLink() {
       const deal = window.location.hash.match(/^#deal-([1-5])$/);
       setSection(sectionFromLink());
@@ -109,7 +107,7 @@ export default function GamePage({ seriesId }) {
     followLink();
     window.addEventListener("hashchange", followLink);
     return () => window.removeEventListener("hashchange", followLink);
-  }, [gameId]);
+  }, [gameId, onReturn]);
 
   async function command(action, payload = {}, expectedRevision = revision) {
     setSaving(true);
@@ -175,32 +173,33 @@ export default function GamePage({ seriesId }) {
 
   function selectSection(name) {
     // Tab changes keep the permanent share URL. Clear a previous bookmark fragment.
-    if (location.hash) history.replaceState(history.state, "", location.pathname + location.search);
+    if (!onReturn && location.hash) history.replaceState(history.state, "", location.pathname + location.search);
     setSection(name);
   }
 
   function showGame() {
     setSelection(null);
-    setSection("Game");
+    selectSection("Play");
   }
 
   return (
     <PageWrap>
-      <GameHeader game={game} connected={connected} />
-      {!snapshot.tableLocked && !editorKey && !member && <PlayerClaim game={game} onEditor={storeEditor} />}
-      <PlayActions key={gameId} snapshot={snapshot} editorKey={editorKey} hostId={hostId}
-        busy={saving} command={command} openRound={openRound} onPlay={showGame}
-        onBalances={() => setSection("Balances")} />
+      <GameHeader game={game} connected={connected} expanded={section === "More"}
+        onMore={() => selectSection(section === "More" ? "Play" : "More")} />
       <nav className="ledger-jumps" aria-label="Ledger sections">
-        {["Game", "Balances", "History", "More"].map((name) => (
+        {["Play", "History", "Balances"].map((name) => (
           <button type="button" key={name} aria-pressed={section === name}
-            aria-label={name === "History" ? online ? "Game history" : "View Game History" : undefined}
             onClick={() => selectSection(name)}>{name}</button>
         ))}
       </nav>
       <ErrorBanner message={error || actionError} />
-      {section === "History" && <GameHistory game={game} revision={revision} />}
-      <div hidden={section !== "Game"}>
+      {section === "History" && <GameHistory game={game} revision={revision}
+        current={online && (onReturn || game.hasGameLog) ? gameId : null} />}
+      <div hidden={section !== "Play"}>
+        {!onReturn && !snapshot.tableLocked && !editorKey && !member && <PlayerClaim game={game} onEditor={storeEditor} />}
+        <PlayActions key={gameId} snapshot={snapshot} editorKey={editorKey} hostId={hostId} onReturn={onReturn}
+          busy={saving} command={command} openRound={openRound} onPlay={showGame}
+          onHistory={() => selectSection("History")} onBalances={() => selectSection("Balances")} />
         {showEntry && <nav className="deal-strip" aria-label="Five-deal scorecard">
           {rounds.map((round) => {
             const status = game.roundData[round]?.status;
@@ -208,18 +207,19 @@ export default function GamePage({ seriesId }) {
               game.highBid?.round === round ? "Side call" : status === "BIDS_SET" ? "Bids in" : "Open";
             return <button key={round} aria-current={round === activeRound ? "step" : undefined}
               disabled={Boolean(game.highBid && game.highBid.round !== round)}
-              onClick={() => { selectSection("Game"); setSelection({ id: gameId, round }); }}>
+              onClick={() => { selectSection("Play"); setSelection({ id: gameId, round }); }}>
               <strong>Deal {round}</strong><small>{label}</small>
             </button>;
           })}
         </nav>}
         <div className={showEntry ? "ledger-layout" : "ledger-single"}>
-          {online ? <OnlineLedger game={game} summary={summary}>
+          {online ? <>
             {summary.pendingTie?.length > 0 && <TieSettlement players={summary.pendingTie} previews={summary.tiePreviews}
               ready={!saving} onSettle={editorKey && !snapshot.onlineTable ? (choice) => save("settle-game", choice) : null} />}
             {summary.pendingTie?.length > 0 && snapshot.onlineTable && <p>Resolve the tie at the online table.</p>}
-          </OnlineLedger> : <main>
-            {!showEntry && <Scorecard game={game} summary={summary} />}
+          </> : <main>
+            {!showEntry && !settled && !game.closedAt && !game.settlementSkipped &&
+              <section id="spectate" className="ledger-sheet" aria-label="Spectate game"><Scorecard game={game} summary={summary} /></section>}
             {showEntry && rounds.map((round) => {
               const sideGameAttempt = game.highBid?.round === round ? game.highBid.attempt : 0;
               return (
@@ -239,7 +239,6 @@ export default function GamePage({ seriesId }) {
         </div>
       </div>
       <section hidden={section !== "Balances"} className="ledger-single" id="balances">
-        <SettlementCard summary={summary} />
         <PayoutLeaderboard summary={summary}>
           <LedgerControls key={gameId} snapshot={snapshot} editorKey={editorKey} busy={saving} command={command} />
         </PayoutLeaderboard>

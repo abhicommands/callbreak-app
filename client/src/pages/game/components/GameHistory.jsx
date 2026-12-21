@@ -3,6 +3,7 @@ import { ledgerPath, request } from "../../../api.js";
 import Scorecard, { CallScorecard } from "./Scorecard.jsx";
 import GameLog from "./GameLog.jsx";
 import { PaymentReceipts } from "./LedgerControls.jsx";
+import SettlementCard from "./SettlementCard.jsx";
 
 const types = { regular: "Regular", "eight-bid": "Eight-bid", "ten-bid": "Ten-bid" };
 const mode = (game) => game.mode === "online" ? "Online" : "In person";
@@ -17,24 +18,32 @@ function Record({ record }) {
       <CallScorecard players={players.map((player, seat) => ({ ...player, wins: logs?.[0]?.wins?.[seat] }))}
         caller={{ id: bidderId, bid }} outcome={outcome} />}
     {record.mode === "online" && <GameLog record={record} />}
+    <SettlementCard record={record} />
     {game && <PaymentReceipts game={game} />}
   </article>;
 }
 
-function HistoryBrowser({ path, revision }) {
+function HistoryBrowser({ path, revision, current }) {
   const [entries, setEntries] = useState(null);
-  const [before, setBefore] = useState(null);
+  const [before, setBefore] = useState();
   const [choice, setChoice] = useState("");
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
-  const latest = entries?.find((game) => game.gameType === "regular" && game.settlementApplied)
+  const latest = entries?.find((game) => game.gameId === current)
+    ?? entries?.find((game) => game.gameType === "regular" && game.settlementApplied)
     ?? entries?.find((game) => game.status === "Posted") ?? entries?.[0];
   const selected = choice || latest?.gameId;
   useEffect(() => {
     const controller = new AbortController();
     request(path, { signal: controller.signal }).then(({ games, nextBefore }) => {
-      setBefore(nextBefore);
-      setEntries([...games].sort((a, b) => number(b) - number(a)));
+      // A live update refreshes the newest page. Preserve the cursor of
+      // older pages already loaded, including a null cursor at the end.
+      setBefore(previous => previous === undefined ? nextBefore : previous);
+      setEntries(previous => {
+        const seen = new Map((previous ?? []).map(game => [game.gameId, game]));
+        for (const game of games) seen.set(game.gameId, game);
+        return [...seen.values()].sort((a, b) => number(b) - number(a));
+      });
       setError("");
     }).catch((err) => {
       if (!controller.signal.aborted) setError(err.message);
@@ -66,7 +75,10 @@ function HistoryBrowser({ path, revision }) {
     {before && <button onClick={async () => {
       try {
         const page = await request(path + "?before=" + before);
-        setEntries([...entries, ...page.games.reverse()]);
+        setEntries(previous => {
+          const seen = new Set(previous.map(g => g.gameId));
+          return [...previous, ...page.games.reverse().filter(g => !seen.has(g.gameId))];
+        });
         setBefore(page.nextBefore);
       } catch (err) { setError(err.message); }
     }}>Load older games</button>}
@@ -75,8 +87,8 @@ function HistoryBrowser({ path, revision }) {
   </div>;
 }
 
-export default function GameHistory({ game, revision }) {
+export default function GameHistory({ game, revision, current }) {
   return <div id="game-history" className="ledger-archive">
-    <HistoryBrowser path={ledgerPath(game.seriesId) + "/history"} revision={revision} />
+    <HistoryBrowser key={game.seriesId} path={ledgerPath(game.seriesId) + "/history"} revision={revision} current={current} />
   </div>;
 }

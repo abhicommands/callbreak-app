@@ -156,7 +156,7 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     const reconnected = await contexts[3].newPage();
     pages[3] = reconnected;
     await reconnected.goto(invite);
-    await reconnected.getByRole("link", { name: "Resume online game" }).tap();
+    await reconnected.getByRole("link", { name: "Return to game" }).tap();
     await expect(hand(reconnected).getByText("13 cards")).toBeVisible();
     expect(await labels(reconnected)).toEqual(original[3]);
     await expect(table(reconnected).locator('[data-seat="south"]')).toContainText("You");
@@ -251,14 +251,19 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     await expect(host.getByRole("region", { name: "Deal results" }).getByRole("table", { name: "Scorecard" }).locator("tbody tr")).toHaveCount(5);
     await expect(host.getByRole("region", { name: "Deal results" }).getByRole("table", { name: "Scorecard" }).locator("tfoot [data-player-id]")).toHaveCount(4);
 
-    const ledger = await contexts[0].newPage();
-    await ledger.goto(await host.getByRole("link", { name: "Open ledger" }).getAttribute("href")
-      .then((path) => new URL(path, invite).href));
-    await expect(ledger.getByRole("heading", { name: "Online Callbreak Ledger" })).toBeVisible();
-    await expect(ledger.getByRole("button", { name: "Game Log" })).toBeVisible();
-    await expect(ledger.getByRole("table", { name: "Scorecard" }).locator("tfoot td")).toHaveText(
-      await host.getByRole("region", { name: "Deal results" }).locator("tfoot td").allTextContents());
+    const pageCount = contexts[0].pages().length;
+    const totals = await host.getByRole("region", { name: "Deal results" }).locator("tfoot td").allTextContents();
+    await host.getByRole("link", { name: "Open ledger" }).tap();
+    const ledger = host.getByRole("dialog", { name: "Table ledger" });
+    await expect(ledger).toBeVisible();
+    await expect(ledger.getByRole("button", { name: "Back to game" })).toBeVisible();
+    await expect(ledger.getByRole("button", { name: "History", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(ledger.getByRole("button", { name: "Game Log", exact: true })).toBeVisible();
+    await expect(ledger.getByRole("table", { name: "Scorecard" }).locator("tfoot td")).toHaveText(totals);
     await expect(ledger.getByText(/Deal 1 scores|Net payout/)).toHaveCount(0);
+    expect(contexts[0].pages()).toHaveLength(pageCount);
+    await ledger.getByRole("button", { name: "Back to game" }).tap();
+    await expect(ledger).toHaveCount(0);
 
     await host.getByRole("button", { name: "Deal next round" }).tap();
     const sideLeader = await actingPlayer("Your turn to bid");
@@ -287,7 +292,8 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     host.once("dialog", (dialog) => dialog.accept());
     await host.getByRole("button", { name: "End table" }).tap();
     await expect(first.getByText("This table has ended.", { exact: false })).toBeVisible();
-    await expect(ledger.getByText("Start a new game", { exact: true })).toBeVisible();
+    await host.getByRole("link", { name: "Open ledger" }).tap();
+    await expect(host.getByText("Start a new game", { exact: true })).toBeVisible();
   } finally {
     await Promise.all([worker.dispose(), ...contexts.map((context) => context.close())]);
   }
@@ -322,6 +328,7 @@ test("an online ledger backup displays archived scores and the carried balance",
     expect(response.status).toBe(201);
     await page.goto(`${worker.origin}/ledger/${id}`);
     await expect(page.getByRole("heading", { name: "Game 2 · Friday" })).toBeVisible();
+    await page.getByRole("button", { name: "History", exact: true }).tap();
     await page.getByRole("button", { name: "Game Log", exact: true }).tap();
     const award = page.getByRole("table", { name: "Round 1 auto-award" });
     await expect(award.getByRole("rowheader")).toHaveText([...names].reverse());
@@ -330,7 +337,7 @@ test("an online ledger backup displays archived scores and the carried balance",
     await page.getByRole("button", { name: "Close game log" }).tap();
     await page.getByRole("button", { name: "Balances", exact: true }).click();
     await expect(page.getByRole("row", { name: /Maya.*\$30.0/ }).first()).toBeVisible();
-    await page.getByRole("button", { name: "Game history", exact: true }).tap();
+    await page.getByRole("button", { name: "History", exact: true }).tap();
     await page.getByLabel("Past game").selectOption("1");
     await expect(page.getByRole("heading", { name: "Game 1 · Friday" })).toBeVisible();
     const gameRecord = page.locator(".game-record").filter({ has: page.getByRole("heading", { name: "Game 1 · Friday" }) });
@@ -391,7 +398,7 @@ test("a fresh phone can take over by exact name only after the active player lea
     await expect(hand(second)).toHaveCount(13);
     expect(await labels(second)).toEqual(original);
     await second.goto(link);
-    await expect(second.getByRole("link", { name: "Resume online game" })).toBeVisible();
+    await expect(second.getByRole("link", { name: "Return to game" })).toBeVisible();
     await expect(second.getByRole("button", { name: "Join as player" })).toHaveCount(0);
     await expect(second.getByText(/recovery code|private seat code|editor access/i)).toHaveCount(0);
   } finally {

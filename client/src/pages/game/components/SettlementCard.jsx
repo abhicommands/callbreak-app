@@ -1,46 +1,37 @@
 import React from "react";
 import { Card, money, tableStyle, thStyle, tdStyle } from "./ui.js";
 
-export default function SettlementCard({ summary }) {
-  const settlement = summary?.settlement;
-  if (!settlement || !summary?.settlementApplied) return null;
-
-  const { totalsPoints = {}, perPlayerDelta = {}, ranking = [] } = settlement;
-  const byId = Object.fromEntries((summary.players || []).map((player) => [player.id, player]));
-  const rows = (
-    ranking.length
-      ? ranking
-      : (summary.players || []).map((player) => ({
-          id: player.id,
-          total: totalsPoints[player.id] || 0,
-        }))
-  ).map((row) => ({
-    id: row.id,
-    name: byId[row.id]?.name || row.id,
-    points: Number(totalsPoints[row.id] || 0),
-    delta: Number(perPlayerDelta[row.id] || 0),
-  }));
+export default function SettlementCard({ record }) {
+  const { settlement, players, currency } = record;
+  const side = record.gameType !== "regular";
+  if (record.practice) return <p className="ledger-note">Practice game · No payout</p>;
+  if (!record.settlementApplied || (!side && !settlement)) return null;
+  // A regular game and each high call have distinct records. Never show
+  // the running balance or a combined parent + side amount in this table.
+  const amounts = side ? record.payouts : settlement.perPlayerDelta;
+  const rows = side ? players : settlement.ranking;
+  const byId = new Map(players.map(player => [player.id, player.name]));
 
   return (
     <Card>
-      <h3 style={{ marginTop: 0 }}>This Game Settlement (Applied)</h3>
-      <table style={tableStyle}>
+      <h3 style={{ marginTop: 0 }}>Game payouts</h3>
+      <table style={tableStyle} aria-label="Game payouts">
         <thead>
           <tr>
-            <th style={thStyle}>#</th>
+            {!side && <th style={thStyle}>#</th>}
             <th style={{ ...thStyle, textAlign: "left" }}>Player</th>
-            <th style={thStyle}>Points</th>
-            <th style={thStyle}>Δ Payout</th>
+            {!side && <th style={thStyle}>Points</th>}
+            <th style={thStyle}>Net</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row, index) => (
             <tr key={row.id}>
-              <td style={tdStyle}>{settlement.winnerIds?.includes(row.id) ? 1 : index + 1}</td>
-              <td style={{ ...tdStyle, textAlign: "left" }}>{row.name}</td>
-              <td style={tdStyle}>{row.points.toFixed(1)}</td>
+              {!side && <td style={tdStyle}>{settlement.winnerIds?.includes(row.id) ? 1 : index + 1}</td>}
+              <td style={{ ...tdStyle, textAlign: "left" }}>{byId.get(row.id) ?? row.name}</td>
+              {!side && <td style={tdStyle}>{Number(row.total).toFixed(1)}</td>}
               <td style={tdStyle}>
-                <b>{money(row.delta, summary.currency, true)}</b>
+                <b className={amounts[row.id] < 0 ? "balance-debit" : "balance-credit"}>{money(amounts[row.id], currency, true)}</b>
               </td>
             </tr>
           ))}
