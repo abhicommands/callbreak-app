@@ -1,3 +1,4 @@
+import { roomPath } from "../../../invitations.js";
 import RoomCode from "../../../RoomCode.jsx";
 import React, { useState } from "react";
 import CopyLinkButton from "../../../CopyLinkButton.jsx";
@@ -7,7 +8,7 @@ import { Card, lightBtnStyle } from "./ui.js";
 export default function LedgerAccess({ seriesId, editorKey }) {
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const shareUrl = `${window.location.origin}/ledger/${seriesId}`;
+  const shareUrl = window.location.origin + roomPath("ledger", seriesId);
 
   const run = async (action) => {
     setBusy(true);

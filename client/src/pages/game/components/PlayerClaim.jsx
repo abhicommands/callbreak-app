@@ -1,3 +1,4 @@
+import { roomPath } from "../../../invitations.js";
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ledgerPath, randomHex, request } from "../../../api.js";
@@ -21,7 +22,7 @@ export default function PlayerClaim({ game, onEditor }) {
       localStorage.setItem(seatKey(game.seriesId), token);
       if (result.owner) onEditor(token, result.playerId);
       setClaimed(name);
-      if (result.online) navigate("/play/" + game.seriesId);
+      if (result.online) navigate(roomPath("play", game.seriesId));
     } catch (err) {
       setError(err.message);
     } finally { setBusy(false); }

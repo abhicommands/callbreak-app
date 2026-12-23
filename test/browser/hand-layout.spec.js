@@ -13,7 +13,7 @@ test("a phone shows 13 recognizable cards in one row, keeps play open for the le
     await page.setViewportSize({ width: 390, height: 730 });
     await page.goto(worker.origin + "/ledger");
     await page.getByRole("button", { name: "Create Ledger" }).tap();
-    await expect(page).toHaveURL(/\/ledger\/[a-f0-9]{32}$/);
+    await expect(page).toHaveURL(/\/ledger\/\d{6}$/);
     const ledgerUrl = page.url();
     await page.getByRole("button", { name: "Play online", exact: true }).tap();
     await page.getByText("Timers & payouts", { exact: true }).tap();
@@ -22,7 +22,7 @@ test("a phone shows 13 recognizable cards in one row, keeps play open for the le
     await page.getByRole("button", { name: "Untimed" }).tap();
     await page.getByRole("button", { name: "Save settings" }).tap();
     await page.getByRole("button", { name: "Fill with bots" }).tap();
-    await page.getByText("Table controls", { exact: true }).tap();
+    await page.getByText("Manage table", { exact: true }).tap();
     await page.getByRole("button", { name: "Start game" }).tap();
     await expect(page.getByRole("button", { name: "Table controls" })).toBeVisible();
 

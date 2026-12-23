@@ -25,7 +25,7 @@ test("practice fits small screens, keeps personal preferences and supports singl
     await page.goto(worker.origin + "/ledger");
     await page.getByLabel("Ledger name").fill("Saturday Callbreak with friends and family");
     await button("Create Ledger").tap();
-    await expect(page).toHaveURL(/ledger\/[a-f0-9]{32}$/);
+    await expect(page).toHaveURL(/ledger\/\d{6}$/);
     const link = page.url();
     await button("Play online").tap();
     await expect(page.getByLabel("Invite link", { exact: true })).toHaveCount(0);
@@ -43,7 +43,7 @@ test("practice fits small screens, keeps personal preferences and supports singl
     await expect(page.getByText(/120s bid/)).toBeVisible();
     await button("Fill with bots").tap();
     await expect(page.getByText("Smart bot", { exact: true })).toHaveCount(3);
-    await page.getByText("Table controls", { exact: true }).tap();
+    await page.getByText("Manage table", { exact: true }).tap();
     await page.getByLabel("First dealer").selectOption({ index: 4 });
     await button("Start game").tap();
     const hand = page.locator(".match-hand button.playing-card");

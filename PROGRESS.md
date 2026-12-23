@@ -4,9 +4,13 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 ## Integrated milestones
 
+- The same six digits appear in table and ledger URLs. Existing player permissions still use private session tokens. Expiry retires the code without retaining the room ID. Production switches both storage bindings to `RoomLedger` and `RoomDirectory` in v16.
+- **Manage table** combines dealer selection, swaps, spectator assignment, host transfer, moderation and locking. Drag or tap to move. A swap keeps its position across substitutions and cannot change live hands.
+- Browser checks use one headless worker with bundled Chromium and WebKit. Audio is muted and no installed browsers launch.
+
 - Six-digit public codes resolve to a live table or ledger. Code lookup is rate limited and never issues a seat credential. Production switched to `ClubLedger` and `RoomCodes` in v14. The old test lobby, ledger and history each returned 200 before release and 404 afterward. Migration v15 deletes the retired `SessionLedger` namespace.
 - Play again returns everyone to the lobby with the next dealer, seats and settings. The host can rearrange players and change settings before Start.
-- Both phone orientations keep the hand along the bottom. Home-screen installation, compact joining, sticky player names, four-color suits, lead and winner marks, and direct replay are available on phones. Local phone tests run in muted Brave with isolated profiles and muted WebKit. Both passed targeted checks for home, joining, four-seat reconnect and touch play, the bottom hand, ledger editing, log navigation and replay. Installation is simulated. Physical phones remain unverified.
+- Both phone orientations keep the hand along the bottom. Home-screen installation, compact joining, sticky player names, four-color suits, lead and winner marks, and direct replay are available on phones. Phone profiles passed targeted checks for home, joining, four-seat reconnect and touch play, the bottom hand, ledger editing, log navigation and replay. Installation is simulated. Physical phones remain unverified.
 
 - **Play**, **History** and **Balances** share one ledger. During online play, the ledger opens over the connected table. A returning seat can resume and visitors can watch without taking a seat. History groups each scorecard with its payouts. **Replay game** reconstructs hands from completed online logs, including direct jumps from a card and playback across rounds.
 - Bots account for opponents who can catch up by making their calls. They protect a guaranteed call in early endgames and give projected payments 20% more weight. See [the strategy guide](BOT_STRATEGY.md).

@@ -1,3 +1,4 @@
+import { roomPath } from "../../invitations.js";
 import React, { useRef } from "react";
 import Scorecard, { CallScorecard } from "../game/components/Scorecard.jsx";
 import touchButtonRef from "./touchButtonRef.js";
@@ -21,7 +22,7 @@ export default function Leaderboard({ view, board, tableId, onLedger }) {
       onClick={event => { if (event.target === dialog.current) dialog.current.close(); }}>
       <div>
         <button type="button" aria-label="Close scores" className="board-close" onClick={() => dialog.current.close()}>×</button>
-        <a className="board-ledger" href={`/ledger/${tableId}`} onClick={onLedger}>
+        <a className="board-ledger" href={roomPath("ledger", tableId)} onClick={onLedger}>
           Go to ledger
           <span aria-hidden="true">›</span>
         </a>

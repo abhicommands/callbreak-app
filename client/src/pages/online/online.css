@@ -58,9 +58,9 @@
 }
 .online-page .online-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 10px; }
 .online-actions input { width: min(100%, 330px); }
-.online-muted, .online-roster li span, .online-rules dt { color: #4f617a; font-size: 0.84rem; }
-.online-roster ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); list-style: none; gap: 6px; margin: 0; padding: 0; }
-.online-roster li { background: #f2f5fa; padding: 8px; border-radius: 8px; display: flex; flex-direction: column; gap: 3px; }
+.online-muted, .online-roster > ol li span, .online-rules dt { color: #4f617a; font-size: 0.84rem; }
+.online-roster > ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); list-style: none; gap: 6px; margin: 0; padding: 0; }
+.online-roster > ol li { background: #f2f5fa; padding: 8px; border-radius: 8px; display: flex; flex-direction: column; gap: 3px; }
 .online-error { padding: 8px 12px; border-radius: 8px; background: #fbe8e5; color: #8d271b; }
 .online-requests { padding-left: 18px; }
 .online-requests li + li { margin-top: 14px; }

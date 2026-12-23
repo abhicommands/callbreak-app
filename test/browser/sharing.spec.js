@@ -19,7 +19,7 @@ test("copy buttons confirm in place and provide a manual fallback", async ({ pag
       await page.goto(worker.origin + (online ? "/play" : "/ledger"));
       if (online) await page.getByLabel("Your name").fill("Host");
       await page.getByRole("button", { name: online ? "Create online table" : "Create Ledger" }).click();
-      await expect(page).toHaveURL(/\/(?:ledger|play)\/[a-f0-9]{32}$/);
+      await expect(page).toHaveURL(/\/(?:ledger|play)\/\d{6}$/);
       if (!online) await page.getByRole("button", { name: "More", exact: true }).click();
       const code = page.getByRole("code");
       await expect(code).toHaveText(/^\d{6}$/);
@@ -31,14 +31,15 @@ test("copy buttons confirm in place and provide a manual fallback", async ({ pag
       const button = page.getByRole("button", { name: online ? "Copy invite link" : "Copy ledger link" });
       await button.click();
       await expect(page.getByRole("button", { name: "Copied!", exact: true })).toBeVisible();
-      const opaqueId = page.url().split("/").at(-1);
+      expect(page.url().split("/").at(-1)).toBe(roomCode);
+      const inviteLink = page.url();
       const ledgerLink = page.url().replace("/play/", "/ledger/");
-      expect(await page.evaluate(() => window.copiedLink)).toBe(ledgerLink);
+      expect(await page.evaluate(() => window.copiedLink)).toBe(inviteLink);
       await expect(button).toBeVisible();
       await page.evaluate(() => { window.blockCopy = true; });
       await button.click();
       await expect(page.getByRole("button", { name: "Copy manually" })).toBeVisible();
-      await expect(page.getByLabel("Link to copy", { exact: true })).toHaveValue(ledgerLink);
+      await expect(page.getByLabel("Link to copy", { exact: true })).toHaveValue(inviteLink);
 
       await page.goto(worker.origin);
       await page.getByRole("textbox", { name: "Room code" }).fill(roomCode);
@@ -59,7 +60,7 @@ test("copy buttons confirm in place and provide a manual fallback", async ({ pag
         await page.getByRole("button", { name: "Join", exact: true }).click();
         await page.getByLabel("Room code or invite link").fill(roomCode);
         await page.getByRole("button", { name: "Open table" }).click();
-        await expect(page).toHaveURL(worker.origin + "/play/" + opaqueId);
+        await expect(page).toHaveURL(worker.origin + "/play/" + roomCode);
         await page.getByLabel("Your name").fill("Guest");
         await page.getByRole("button", { name: "Join table" }).click();
         await expect(page.getByRole("region", { name: "Players" })).toContainText("Guest");

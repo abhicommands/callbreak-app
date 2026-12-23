@@ -48,9 +48,11 @@ test("phone visitors can replay public game history without writing to the ledge
     await worker.start();
     await page.goto(`${worker.origin}/ledger`);
     await page.getByRole("button", { name: "Create Ledger" }).click();
-    await expect(page).toHaveURL(/\/ledger\/[a-f0-9]{32}$/);
+    await expect(page).toHaveURL(/\/ledger\/\d{6}$/);
     const ledgerUrl = page.url();
-    const id = ledgerUrl.split("/").at(-1);
+    const code = ledgerUrl.split("/").at(-1);
+    const { id } = await (await fetch(worker.origin + "/api/rooms/" + code)).json();
+    expect(id).toMatch(/^[a-f0-9]{32}$/);
     await context.close();
 
     visitorContext = await mutedContext(browser, { ...phone, colorScheme: browser.browserType().name() === "webkit" ? "dark" : "light" });

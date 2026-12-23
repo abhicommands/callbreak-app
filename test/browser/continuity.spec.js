@@ -56,9 +56,11 @@ test("one ledger keeps manual and online games, identities, history, and balance
     await creator.goto(`${worker.origin}/ledger`);
     for (const [index, name] of names.entries()) await creator.getByRole("textbox", { name: `Player ${index + 1}`, exact: true }).fill(name);
     await creator.getByRole("button", { name: "Create Ledger" }).click();
-    await expect(creator).toHaveURL(/\/ledger\/[a-f0-9]{32}$/);
+    await expect(creator).toHaveURL(/\/ledger\/\d{6}$/);
     const ledgerUrl = creator.url();
-    const id = ledgerUrl.split("/").at(-1);
+    const code = ledgerUrl.split("/").at(-1);
+    const { id } = await (await fetch(worker.origin + "/api/rooms/" + code)).json();
+    expect(id).toMatch(/^[a-f0-9]{32}$/);
     const read = (path) => fetch(`${worker.origin}/api/ledger/${id}/${path}`).then((response) => response.json());
     for (let round = 1; round <= 5; round++) {
       const card = creator.getByRole("region", { name: `Round ${round}`, exact: true });

@@ -55,9 +55,9 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     await host.getByLabel("Seconds to bid").fill("90");
     await host.getByLabel("Seconds to play").fill("90");
     await host.getByRole("button", { name: "Create online table" }).tap();
-    await expect(host).toHaveURL(/\/play\/[a-f0-9]{32}$/);
+    await expect(host).toHaveURL(/\/play\/\d{6}$/);
     const invite = host.url().replace("/play/", "/ledger/");
-    expect(invite).toMatch(/\/ledger\/[a-f0-9]{32}$/);
+    expect(invite).toMatch(/\/ledger\/\d{6}$/);
     await expect(host.getByRole("code")).toHaveText(/^\d{6}$/);
     await expect(host.getByLabel(/Minimum total bid/)).toHaveCount(0);
     await expect(host.getByText("$5 / $10 / $15")).toBeVisible();
@@ -74,9 +74,9 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
       await expect(page.getByLabel("Double-tap to play")).toHaveCount(0);
     }
     // Force the first shuffle to change both the host and a guest's provisional IDs.
-    await host.getByText("Table controls", { exact: true }).tap();
-    await host.getByText("Arrange seats", { exact: true }).tap();
-    await host.getByRole("button", { name: "Move Host down" }).tap();
+    await host.getByText("Manage table", { exact: true }).tap();
+    await host.getByRole("button", { name: "Manage Host", exact: true }).tap();
+    await host.getByRole("button", { name: "Swap with Guest 1", exact: true }).tap();
     await expect(host.getByRole("list", { name: "Seating order" }).getByRole("listitem").nth(1)).toContainText("Host");
     const startedAt = performance.now();
     await host.getByRole("button", { name: "Start game" }).tap();
@@ -297,7 +297,7 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     await host.getByRole("button", { name: "Close scores" }).tap();
 
     await host.getByText("Table controls", { exact: true }).tap();
-    await host.getByText("Manage game", { exact: true }).tap();
+    await host.getByText("Manage table", { exact: true }).tap();
     host.once("dialog", (dialog) => dialog.accept());
     await host.getByRole("button", { name: "End table" }).tap();
     await expect(first.getByText("This table has ended.", { exact: false })).toBeVisible();
@@ -393,7 +393,7 @@ test("a fresh phone can take over by exact name only after the active player lea
     await expect(hand(second)).toHaveCount(0);
     expect(await labels(first)).toEqual(original);
     await first.getByRole("button", { name: "Table controls" }).tap();
-    await first.getByText("Manage game", { exact: true }).tap();
+    await first.getByText("Manage table", { exact: true }).tap();
     first.once("dialog", dialog => dialog.accept());
     await first.getByRole("button", { name: "Leave game" }).tap();
     await expect(first.getByRole("button", { name: "Return to game" })).toBeVisible();

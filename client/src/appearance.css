@@ -22,8 +22,8 @@ body { background: var(--bg); color: var(--ink); }
 .app-bar select { background: var(--surface); color: var(--ink); padding: 0 10px; height: 44px; border: 1px solid var(--line); border-radius: 10px; font: inherit; }
 .online-page h1, .ledger-page h1 { font-family: Georgia,serif; font-weight: 600; letter-spacing: -.045em; }
 .online-panel { background: var(--surface); border-color: var(--line); box-shadow: 0 8px 28px #15271e0c; }
-.online-muted, .online-roster li span, .online-rules dt { color: var(--muted); }
-.online-roster li { background: var(--tint); }
+.online-muted, .online-roster > ol li span, .online-rules dt { color: var(--muted); }
+.online-roster > ol li { background: var(--tint); }
 .online-page { --online-ink: var(--ink); --online-action: var(--action); --online-line: var(--line); }
 .online-page a,.ledger-options summary { color: var(--link); }
 .online-page :is(input,select),.ledger-page :is(input,select),.ledger-options select { color: var(--ink); background: var(--surface); border-color: var(--line); }
@@ -105,8 +105,8 @@ body { background: var(--bg); color: var(--ink); }
 .table-room:not([data-live]) .online-panel.table-controls:not([open]) { padding-block: 4px; }
 .table-room .online-header > a { font-size: .9rem; text-underline-offset: 4px; }
 .table-room:not([data-live]) .online-roster { background: transparent; padding: 0; border: 0; box-shadow: none; }
-.table-room .online-roster li { padding: 12px; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; }
-.table-room .online-roster li[data-open] { background: var(--tint); }
+.table-room .online-roster > ol li { padding: 12px; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; }
+.table-room .online-roster > ol li[data-open] { background: var(--tint); }
 .table-room .lobby-start .online-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: stretch; }
 .table-room .lobby-start .online-actions button { padding-inline: 6px; }
 .lobby-start > label { font-size: .88rem; color: var(--muted); }
@@ -115,7 +115,7 @@ body { background: var(--bg); color: var(--ink); }
 .lobby-start .lobby-settings { margin-bottom: -8px; }
 .lobby-start .lobby-settings[open] { margin-bottom: 0; }
 @media (max-width: 560px) {
-  .online-roster ol { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .online-roster > ol { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .setup-title > div { display: none; }
   .setup nav { margin-bottom: 16px; }
   .setup .setting-presets button { font-size: .875rem; padding-inline: 8px; }
@@ -193,14 +193,11 @@ body { background: var(--bg); color: var(--ink); }
   .table-room:not(.online-in-game) { padding-top: 0; }
   .table-room:not(.online-in-game) > h1 { font-size: 1.32rem; margin: 0 0 8px; }
   .table-room:not(.online-in-game) .online-roster { margin-block: 8px; }
-  .table-room:not(.online-in-game) .online-roster li { padding: 7px 8px; }
+  .table-room:not(.online-in-game) .online-roster > ol li { padding: 7px 8px; }
   .table-room:not(.online-in-game) .lobby-start { padding: 12px; }
   .table-room:not(.online-in-game) .lobby-start .room-invite { flex: 1; margin: 0; }
   .table-room:not(.online-in-game) .lobby-start h2 { font-size: 1rem; }
 }
-.table-seating:not(:empty) { margin-block: 12px; }
-.table-seating .lobby-settings { margin-block: 8px 0; }
-.table-seating label { font-size: .875rem; color: var(--muted); }
 .setup form:has([name=player]) > label { min-width: 0; }
 /* Keep the name field and invite above long rosters on a short phone. */
 @media (orientation: landscape) and (max-height: 560px) {
@@ -210,9 +207,9 @@ body { background: var(--bg); color: var(--ink); }
   }
   .table-room:not(.online-in-game) > * { grid-column: 1 / -1; min-width: 0; }
   .table-room:not(.online-in-game) > .online-roster { grid-column: 1; }
-  .table-room:not(.online-in-game) > .online-roster ol { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .table-room:not(.online-in-game) > .online-roster li { font-size: .85rem; }
-  .table-room:not(.online-in-game) > .online-roster li span { font-size: .73rem; }
+  .table-room:not(.online-in-game) > .online-roster > ol { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .table-room:not(.online-in-game) > .online-roster > ol li { font-size: .85rem; }
+  .table-room:not(.online-in-game) > .online-roster > ol li span { font-size: .73rem; }
   .table-room:not(.online-in-game) > :is(.join-room,.lobby-start) { grid-column: 2; margin-block: 8px; }
   .table-room:not(.online-in-game) > .join-room { padding: 12px; }
   .table-room:not(.online-in-game) > .join-room .online-actions { margin: 0; }

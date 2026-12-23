@@ -1,3 +1,4 @@
+import { roomPath } from "../../../invitations.js";
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { nextDealerIdFor } from "../../../../../server/src/services/gameService.js";
@@ -110,21 +111,21 @@ function TableEntry({ id, locked, lobby }) {
       if (current.away) await request(path + "/command", {
         token, key: crypto.randomUUID(), body: { revision: current.revision, action: "return" },
       });
-      if (current.seated || current.away) navigate("/play/" + id);
+      if (current.seated || current.away) navigate(roomPath("play", id));
       else setNotice("This seat is no longer available.");
     } catch (err) { setNotice(err.message); }
     finally { setReturning(false); }
   }
 
   if (token && !access) return <p role="status">Checking your seat…</p>;
-  if (access?.seated) return <Link className="ledger-primary" to={"/play/" + id}>Return to game</Link>;
+  if (access?.seated) return <Link className="ledger-primary" to={roomPath("play", id)}>Return to game</Link>;
   if (access?.away) return <><button className="ledger-primary" disabled={returning} onClick={resume}>Return to game</button>
     {notice && <p role="alert">{notice}</p>}</>;
   if (locked || access?.blocked) return <p className="ledger-note">{locked
     ? "Table locked · You can still view the ledger." : access.blocked}</p>;
   return <>
-    {lobby && <Link className="ledger-primary" to={"/play/" + id}>Join table</Link>}
-    <Link className="ledger-primary" to={"/play/" + id + "?watch=1"}>Spectate game</Link>
+    {lobby && <Link className="ledger-primary" to={roomPath("play", id)}>Join table</Link>}
+    <Link className="ledger-primary" to={roomPath("play", id) + "?watch=1"}>Spectate game</Link>
     {notice && <p role="status">{notice}</p>}
   </>;
 }
@@ -145,10 +146,10 @@ export default function PlayActions({ snapshot, editorKey, hostId, busy, command
       onPlay();
       if (action === "open-online" || payload.mode === "online") {
         localStorage.setItem(seatKey(id), editorKey);
-        navigate("/play/" + id);
+        navigate(roomPath("play", id));
       } else {
         localStorage.setItem(editorStorageKey(id), editorKey);
-        if (onReturn) navigate("/ledger/" + id, { replace: true });
+        if (onReturn) navigate(roomPath("ledger", id), { replace: true });
         else if (action === "start-in-person") {
           requestAnimationFrame(() => document.getElementById("deal-1")?.scrollIntoView({ block: "start" }));
         } else window.scrollTo(0, 0);

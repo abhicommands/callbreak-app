@@ -59,7 +59,7 @@ body:has(.online-in-game[data-live]) .app-bar { display: none; }
 .preferences label { display: flex; align-items: center; justify-content: space-between; min-height: 46px; border-top: 1px solid var(--line); }
 .lobby-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
 .lobby-tools span { color: var(--muted); font-size: .85rem; flex: 1 1 150px; }
-.online-roster li strong { font: bold 1.1rem Georgia,serif; }
+.online-roster > ol li strong { font: bold 1.1rem Georgia,serif; }
 /* The surface and hand size independently in the two orientations. */
 .match-layout {
   --felt-gold: #ffdb89;

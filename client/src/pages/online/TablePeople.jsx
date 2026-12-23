@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import useSeatDrag from "./useSeatDrag.js";
+import "./tablePeople.css";
 
 function Moderate({ target, name, bot, ready, command }) {
   function remove(action) {
@@ -14,101 +16,154 @@ function Moderate({ target, name, bot, ready, command }) {
   </>;
 }
 
-function GuestActions({ player, seat, ready, command, locked }) {
-  const present = player.online && !player.left;
-  return <details className="person-row">
-    <summary aria-label={`Manage ${player.name}`}>
-      <strong>{player.name}</strong>
-      <small>{player.bot ? "Bot" : player.left ? "Away" : player.online ? "Playing" : "Offline"}</small>
-    </summary>
-    <div className="person-actions">
-      {!player.bot && present && <>
-        <button disabled={!ready} onClick={() => {
-          if (window.confirm(`Make ${player.name} the host? Ledger ownership stays the same.`)) {
-            command("transfer-host", { target: seat });
-          }
-        }}>Make host</button>
-        {!locked && <button className="online-secondary" disabled={!ready} onClick={() => {
-          if (window.confirm(`Move ${player.name} to spectators? Their seat will need a replacement.`)) {
-            command("spectate", { target: seat });
-          }
-        }}>Move to spectators</button>}
-      </>}
-      <Moderate target={seat} name={player.name} bot={player.bot} ready={ready} command={command} />
-    </div>
-  </details>;
+const positions = [0, 1, 2, 3];
+const open = player => !player || player.vacant;
+const present = player => player.online && !player.bot && !player.left;
+
+function status(player, self) {
+  if (open(player)) return "Available";
+  if (self) return "You · Host";
+  if (player.bot) return "Bot";
+  if (player.left) return "Away";
+  return player.online ? "Online" : player.reserved ? "Reserved" : "Waiting";
 }
 
-function SpectatorActions({ person, view, ready, command }) {
-  const [choice, setChoice] = useState("");
-  const options = view.seats.map((_, seat) => seat).filter(seat =>
-    seat !== view.seat && (person.seatLimit == null || seat === person.seatLimit));
-  const valid = choice !== "" && options.includes(Number(choice));
-  const occupant = valid && view.seats[Number(choice)];
-  function assign() {
-    if (!valid) return;
-    if (occupant && !occupant.left) {
-      const credit = (view.phase === "playing" || view.phase === "bidding") && occupant.bid != null
-        ? ` This deal still counts for ${occupant.bidderName ?? occupant.name}.` : "";
-      const replacement = occupant.bot ? "The bot will leave." : `${occupant.name} will spectate.`;
-      if (!window.confirm(`Give ${occupant.name}’s seat to ${person.name}? ${replacement}${credit}`)) return;
-    }
-    command("approve", { requestId: person.id, target: Number(choice), replace: true });
-  }
-
-  return <details className="person-row">
-    <summary aria-label={`Manage ${person.name}`}>
-      <strong>{person.name}</strong>
-      <small>{person.online ? "Watching" : "Offline"}</small>
-    </summary>
-    {person.online && <>
-      {person.seatLimit != null && <p>{options.length ? "Only the seat they’ve seen is available to them this deal." :
-        "They’ve seen the host’s hand. Wait until the next deal to seat them."}</p>}
-      {options.length > 0 && <div className="assign-seat">
-        <label>Guest seat
-          <select value={valid ? choice : ""} onChange={event => setChoice(event.target.value)}>
-            <option value="">Choose a seat</option>
-            {options.map(seat => <option key={seat} value={seat}>
-              {view.seats[seat]?.left || !view.seats[seat] ? `Empty seat ${seat + 1}` : view.seats[seat].name}
-            </option>)}
-          </select>
-        </label>
-        <button disabled={!ready || !valid} onClick={assign}>Assign as new player</button>
-      </div>}
-    </>}
-    <div className="person-actions">
-      <Moderate target={person.id} name={person.name} ready={ready} command={command} />
-    </div>
-  </details>;
+function Grip({ person, targets, drag, ready }) {
+  if (!targets.length) return null;
+  return <button className="seat-grip" disabled={!ready} aria-label={`Drag ${person.name} to move`}
+    {...drag(person, targets)}>
+    <svg width="14" height="22" viewBox="0 0 14 22" fill="currentColor" aria-hidden="true">
+      {[4, 11, 18].map(y => <g key={y}><circle cx="4" cy={y} r="1.7"/><circle cx="10" cy={y} r="1.7"/></g>)}
+    </svg>
+  </button>;
 }
 
 export function TablePeople({ view, ready, command }) {
-  const reserved = view.seats.every(player => player?.reserved);
-  const spectators = view.spectators ?? [];
+  const [selection, setSelection] = useState(null);
+  const order = view.seatOrder ?? positions;
+  const players = view.seats.map((p, seat) => open(p) ? null : { ...p, seat, key: "p" + p.id });
+  const watchers = (view.spectators ?? []).map(p => ({ ...p, key: "w" + p.id }));
+  const chosen = [...players, ...watchers].find(p => p?.key === selection);
+  const between = ["lobby", "finished", "between", "side-result"].includes(view.phase);
+  const canDeal = ["lobby", "finished"].includes(view.phase);
+  const full = players.every(p => p?.reserved);
+  const dealer = view.nextDealerId == null ? -1 : order.findIndex(i => players[i]?.id === view.nextDealerId);
+  const signature = JSON.stringify([view.phase, view.locked, view.seat, order,
+    [...players, ...watchers].map(p => p && [p.key, p.online, p.left, p.seatLimit])]);
+
+  function select(person) {
+    setSelection(chosen?.key === person.key ? null : person.key);
+  }
+
+  function targets(person) {
+    if (!person) return [];
+    if (person.seat == null) {
+      if (!person.online || view.locked) return [];
+      return positions.filter(i => i !== view.seat && (person.seatLimit == null || person.seatLimit === i)).map(String);
+    }
+    const list = between ? positions.filter(i => i !== person.seat).map(String) : [];
+    if (!view.locked && person.seat !== view.seat && present(person)) list.push("watch");
+    return list;
+  }
+
+  function move(person, destination) {
+    if (!ready || !targets(person).includes(destination)) return;
+    if (destination === "watch") {
+      if (!window.confirm(`Move ${person.name} to spectators? Their seat will need a replacement.`)) return;
+      command("spectate", { target: person.seat });
+    } else if (person.seat != null) {
+      command("swap", { target: person.seat, value: Number(destination) });
+    } else {
+      const target = Number(destination);
+      const occupant = players[target];
+      if (occupant && !occupant.left) {
+        const credit = !between && occupant.bid != null ? ` This deal still counts for ${occupant.bidderName ?? occupant.name}.` : "";
+        const replacement = occupant.bot ? "The bot will leave." : present(occupant) ? `${occupant.name} will spectate.` : "Their reservation will end.";
+        if (!window.confirm(`Give ${occupant.name}’s seat to ${person.name}? ${replacement}${credit}`)) return;
+      }
+      command("approve", { requestId: person.id, target, replace: true });
+    }
+    setSelection(null);
+  }
+
+  const { board, handle } = useSeatDrag(signature, move, select);
+  const available = targets(chosen);
   function toggleLock() {
-    if (view.locked || !spectators.length || window.confirm("Lock the table? Spectators will lose access immediately. Only the four seated sessions can return.")) {
+    if (view.locked || !watchers.length || window.confirm("Lock the table? Spectators will lose access immediately. Only the four seated sessions can return.")) {
       command("lock", { value: !view.locked });
     }
   }
-
-  return <details className="online-panel table-controls table-people">
-    <summary><span>Players &amp; spectators</span>{spectators.length > 0 &&
-      <span className="watch-count" aria-label={`${spectators.length} watching`}>{spectators.length}</span>}</summary>
-    <div className="lock-tools">
-      <button className="online-secondary" disabled={!ready || (!view.locked && !reserved)}
+  const tip = chosen?.seatLimit != null
+    ? available.length ? "Only the seat they’ve seen is available this deal." : "They’ve seen the host’s hand. Wait for the next deal."
+    : between ? "Drag the dots or tap a name to move a player." : "Tap a name to manage it. Seats can swap between deals.";
+  return <div ref={board} className="table-people">
+    <div className="seat-tools">
+      {canDeal ? <label>First dealer
+        <select value={dealer < 0 ? "" : view.nextDealerId} disabled={!ready}
+          onChange={event => command("dealer", { value: event.target.value })}>
+          <option value="" disabled>Automatic draw</option>
+          {order.map(i => players[i] && <option key={players[i].id} value={players[i].id}>{players[i].name}</option>)}
+        </select>
+      </label> : <strong>Players</strong>}
+      <button className="online-secondary" disabled={!ready || (!view.locked && !full)}
         onClick={toggleLock}>{view.locked ? "Unlock table" : "Lock table"}</button>
-      <p>{view.locked ? "Seated sessions only. The ledger stays public."
-        : reserved ? "Lock to keep out new players and spectators." : "Reserve all four seats to lock."}</p>
     </div>
-    {spectators.length > 0 && <>
-      <h3>Spectators</h3>
-      {spectators.map(person => <SpectatorActions key={person.id} person={person}
-        view={view} ready={ready} command={command} />)}
-    </>}
-    <h3>Players</h3>
-    <p>Make another player host before you switch to spectating.</p>
-    {view.seats.map((player, seat) => seat !== view.seat && player && !player.vacant && <GuestActions key={player.id}
-      player={player} seat={seat} locked={view.locked} ready={ready} command={command} />)}
+    <p className="seat-tip" role="status">{view.locked ? "Only seated players may return. The ledger stays public." : tip}</p>
+    <div className="seat-board">
+      <ol aria-label="Seating order">
+        {order.map((seat, index) => {
+          const player = players[seat];
+          const name = player?.name ?? "Open seat";
+          const active = player && chosen?.key === player.key;
+          const accepts = available.includes(String(seat));
+          const action = !accepts ? null : chosen.seat == null ? `Seat ${chosen.name} here` : player ? `Swap with ${name}` : `Move to seat ${index + 1}`;
+          return <li key={player?.key ?? "empty" + seat} data-person={player?.key} data-seat={seat} data-drop={seat}
+            data-open={!player || undefined} data-accept={accepts || undefined} data-active={active || undefined}>
+            <button className="seat-person" aria-pressed={Boolean(active)} disabled={!ready || (!player && !accepts)}
+              aria-label={action ?? (player ? "Manage " + name : "Open seat " + (index + 1))}
+              onClick={() => accepts ? move(chosen, String(seat)) : select(player)}>
+              <span className="seat-caption"><i>{index + 1}</i>{dealer === index && canDeal ? "Dealer" : status(player, seat === view.seat)}</span>
+              <strong>{name}</strong>
+              {action && <small>{chosen.seat == null ? "Seat here" : player ? "Swap" : "Move here"}</small>}
+            </button>
+            {player && <Grip person={player} targets={targets(player)} drag={handle} ready={ready} />}
+          </li>;
+        })}
+      </ol>
+      {!view.locked && <div className="watch-zone" data-drop="watch" data-accept={available.includes("watch") || undefined}>
+        <h3>Spectators <span>{watchers.length}</span></h3>
+        {!watchers.length && <p>{players.some(p => targets(p).includes("watch")) ? "Drop a player here to watch" : "No spectators yet"}</p>}
+        {watchers.map(person => <div className="watch-person" key={person.key} data-person={person.key}
+          data-active={chosen?.key === person.key || undefined}>
+          <button className="seat-person" disabled={!ready} aria-label={"Manage " + person.name}
+            aria-pressed={chosen?.key === person.key} onClick={() => select(person)}>
+            <strong>{person.name}</strong><small>{person.online ? "Watching" : "Offline"}</small>
+          </button>
+          <Grip person={person} targets={targets(person)} drag={handle} ready={ready} />
+        </div>)}
+      </div>}
+    </div>
+    {chosen && <div className="seat-actions">
+      <div><strong>{chosen.name}</strong><button className="online-secondary" onClick={() => setSelection(null)}>Done</button></div>
+      <div className="person-actions">
+        {chosen.seat === view.seat && <p>Make another player host before you switch to spectating.</p>}
+        {chosen.seat != null && chosen.seat !== view.seat && present(chosen) && <>
+          <button disabled={!ready} onClick={() => {
+            if (window.confirm(`Make ${chosen.name} the host? Ledger ownership stays the same.`)) {
+              command("transfer-host", { target: chosen.seat });
+            }
+          }}>Make host</button>
+          {available.includes("watch") && <button className="online-secondary" disabled={!ready}
+            onClick={() => move(chosen, "watch")}>Move to spectators</button>}
+        </>}
+        {chosen.seat !== view.seat && <Moderate target={chosen.seat ?? chosen.id}
+          name={chosen.name} bot={chosen.bot || (chosen.seat != null && !chosen.reserved && !chosen.left)}
+          ready={ready} command={command} />}
+      </div>
+    </div>}
+    {full && canDeal && dealer >= 0 && (view.seatOrder || view.hasLedger) &&
+      <p className="opening-seat">{players[order[(dealer + 1) % 4]].name} opens the bidding.</p>}
+    {!full && <p>Reserve all four seats to lock the table.</p>}
     {view.bans?.length > 0 && <>
       <h3>Banned</h3>
       {view.bans.map(person => <div className="person-row ban-row" key={person.id}>
@@ -116,7 +171,7 @@ export function TablePeople({ view, ready, command }) {
         <button className="online-secondary" disabled={!ready} onClick={() => command("unban", { target: person.id })}>Unban</button>
       </div>)}
     </>}
-  </details>;
+  </div>;
 }
 
 export function HandRequests({ requests, ready, command }) {

@@ -1,3 +1,4 @@
+import { roomPath } from "../../invitations.js";
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { editorStorageKey, ledgerPath, request } from "../../api.js";
@@ -78,7 +79,7 @@ export default function GamePage({ seriesId, onReturn }) {
     if (game || !error?.includes("Ledger not found")) return;
     let active = true;
     request(tablePath(seriesId)).then((table) => {
-      if (active && !table.hasLedger) navigate("/play/" + seriesId, { replace: true });
+      if (active && !table.hasLedger) navigate(roomPath("play", seriesId), { replace: true });
     }).catch(() => {});
     return () => { active = false; };
   }, [game, error, seriesId, navigate]);

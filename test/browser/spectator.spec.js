@@ -17,7 +17,7 @@ test("spectators see played cards only, request one shared hand, and hosts assig
     await host.getByText("Timers & payouts", { exact: true }).tap();
     await host.getByRole("button", { name: "Untimed" }).tap();
     await host.getByRole("button", { name: "Create online table" }).tap();
-    await expect(host).toHaveURL(/\/play\/[a-f0-9]{32}$/);
+    await expect(host).toHaveURL(/\/play\/\d{6}$/);
     const invite = host.url();
     await expect(host.getByRole("button", { name: "Start game" })).toBeDisabled();
 
@@ -26,6 +26,36 @@ test("spectators see played cards only, request one shared hand, and hosts assig
     await guest.getByRole("button", { name: "Join table" }).tap();
     await expect(guest.getByText("You · Online")).toBeVisible();
     await host.getByRole("button", { name: "Fill with bots" }).tap();
+    await host.getByText("Manage table", { exact: true }).tap();
+    const seats = host.getByRole("list", { name: "Seating order" }).getByRole("listitem");
+    await expect(seats).toHaveCount(4);
+    await expect(seats.nth(1)).toContainText("Guest");
+    await host.getByRole("button", { name: "Drag Guest to move" }).dragTo(seats.first());
+    await expect(seats.first()).toContainText("Guest");
+    await expect(seats.nth(1)).toContainText("Host");
+    if (process.env.TABLE_SCREENSHOTS) await host.screenshot({
+      path: ".tooling/dec23/people-" + browser.browserType().name() + ".png", scale: "css", fullPage: true, animations: "disabled",
+    });
+    const portrait = host.viewportSize();
+    await host.setViewportSize({ width: 667, height: 375 });
+    const watchZone = host.locator(".watch-zone");
+    await host.locator(".seat-board").scrollIntoViewIfNeeded();
+    await expect(watchZone).toBeInViewport();
+    host.once("dialog", dialog => dialog.accept());
+    await host.getByRole("button", { name: "Drag Guest to move" }).dragTo(watchZone);
+    await expect(seats.first()).toContainText("Open seat");
+    await expect(seats.first()).not.toContainText("Dealer");
+    await expect(watchZone).toContainText("Guest");
+    if (process.env.TABLE_SCREENSHOTS) await host.screenshot({
+      path: ".tooling/dec23/landscape-" + browser.browserType().name() + ".png", scale: "css", animations: "disabled",
+    });
+    await watchZone.getByRole("button", { name: "Drag Guest to move" }).dragTo(seats.first());
+    await expect(seats.first()).toContainText("Guest");
+    await expect(watchZone).not.toContainText("Guest");
+    await host.getByRole("button", { name: "Manage Host", exact: true }).tap();
+    await host.getByRole("button", { name: "Swap with Guest" }).tap();
+    await expect(seats.first()).toContainText("Host");
+    await host.setViewportSize(portrait);
     await host.getByRole("button", { name: "Start game" }).tap();
     await expect(host.getByRole("region", { name: "Your hand" }).getByText("13 cards")).toBeVisible();
     await expect(guest.getByRole("region", { name: "Your hand" }).getByText("13 cards")).toBeVisible();
@@ -84,48 +114,47 @@ test("spectators see played cards only, request one shared hand, and hosts assig
 
     await tableControls(host).tap();
     const controls = host.getByRole("dialog", { name: "Table controls" });
-    const people = controls.locator(".table-people");
-    if (!await people.evaluate(element => element.open)) await people.getByText("Players & spectators", { exact: true }).tap();
-    await expect(people.getByText("Watcher", { exact: true })).toBeVisible();
-    const watcherManagement = people.locator('details.person-row:has(summary[aria-label="Manage Watcher"])');
-    await watcherManagement.getByText("Watcher", { exact: true }).tap();
-    await watcherManagement.getByLabel("Guest seat").selectOption({ label: "Guest" });
+    const people = controls.locator("details.table-manager");
+    if (!await people.evaluate(element => element.open)) await people.getByText("Manage table", { exact: true }).tap();
+    await people.getByRole("button", { name: "Manage Watcher" }).tap();
+    const eligible = people.getByRole("button", { name: "Seat Watcher here" });
+    await expect(eligible).toHaveCount(1);
+    await expect(eligible).toContainText("Guest");
+    if (process.env.TABLE_SCREENSHOTS) await host.screenshot({
+      path: ".tooling/dec23/assign-" + browser.browserType().name() + ".png", scale: "css",
+    });
     host.once("dialog", dialog => dialog.accept());
-    await watcherManagement.getByRole("button", { name: "Assign as new player" }).tap();
+    await eligible.tap();
     await expect(watcher.getByRole("region", { name: "Your hand" }).locator(".playing-card")).toHaveCount(handSize - 1);
     await expect(guest.getByText("Spectating", { exact: true })).toBeVisible();
     await controls.getByRole("button", { name: "Back to game" }).tap();
 
     await tableControls(host).tap();
     const hostControls = host.getByRole("dialog", { name: "Table controls" });
-    const hostPeople = hostControls.locator(".table-people");
-    if (!await hostPeople.evaluate(element => element.open)) await hostPeople.getByText("Players & spectators", { exact: true }).tap();
-    const newHost = hostPeople.locator('details.person-row:has(summary[aria-label="Manage Watcher"])');
-    await newHost.locator("summary").tap();
+    const hostPeople = hostControls.locator("details.table-manager");
+    if (!await hostPeople.evaluate(element => element.open)) await hostPeople.getByText("Manage table", { exact: true }).tap();
+    await hostPeople.getByRole("button", { name: "Manage Watcher" }).tap();
     host.once("dialog", dialog => dialog.accept());
-    await newHost.getByRole("button", { name: "Make host" }).tap();
+    await hostPeople.getByRole("button", { name: "Make host" }).tap();
     await expect(watcher.getByRole("button", { name: "Pause game" })).toBeVisible();
     await hostControls.getByRole("button", { name: "Back to game" }).tap();
     await tableControls(host).tap();
     const hostGame = host.getByRole("dialog", { name: "Table controls" });
     host.once("dialog", dialog => dialog.accept());
-    await hostGame.getByText("Manage game", { exact: true }).tap();
+    if (!await hostGame.locator("details.table-manager").evaluate(node => node.open)) await hostGame.getByText("Manage game", { exact: true }).tap();
     await hostGame.getByRole("button", { name: "Spectate" }).tap();
     await expect(host.getByText("Spectating", { exact: true })).toBeVisible();
     await expect(host.getByRole("region", { name: "Your hand" })).toHaveCount(0);
 
     await tableControls(watcher).tap();
     const manage = watcher.getByRole("dialog", { name: "Table controls" });
-    const spectatorPeople = manage.locator(".table-people");
-    if (!await spectatorPeople.evaluate(element => element.open)) await spectatorPeople.getByText("Players & spectators", { exact: true }).tap();
-    const oldHost = spectatorPeople.locator('details.person-row:has(summary[aria-label="Manage Host"]):has(.assign-seat)');
-    await oldHost.locator("summary").tap();
-    const oldHostSeat = oldHost.getByLabel("Guest seat");
-    const emptySeat = await oldHostSeat.locator("option").evaluateAll(options =>
-      options.find(option => option.textContent.trim().startsWith("Empty seat"))?.value);
-    expect(emptySeat).toBeTruthy();
-    await oldHostSeat.selectOption(emptySeat);
-    await oldHost.getByRole("button", { name: "Assign as new player" }).tap();
+    const spectatorPeople = manage.locator("details.table-manager");
+    if (!await spectatorPeople.evaluate(element => element.open)) await spectatorPeople.getByText("Manage table", { exact: true }).tap();
+    await spectatorPeople.getByRole("button", { name: "Manage Host", exact: true }).tap();
+    const emptySeat = spectatorPeople.getByRole("button", { name: "Seat Host here" });
+    await expect(emptySeat).toHaveCount(1);
+    await expect(emptySeat).toContainText("Open seat");
+    await emptySeat.tap();
     await expect(host.getByRole("region", { name: "Your hand" }).locator(".playing-card")).toHaveCount(handSize - 1);
     const lock = manage.getByRole("button", { name: "Lock table" });
     watcher.once("dialog", dialog => dialog.accept());

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ledgerPath, request } from "./api.js";
+import { roomCode } from "./invitations.js";
 import CopyLinkButton from "./CopyLinkButton.jsx";
 
 export default function RoomCode({ id }) {
@@ -7,8 +7,8 @@ export default function RoomCode({ id }) {
   const [attempt, retry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    request(ledgerPath(id) + "/code", { signal: controller.signal })
-      .then(result => setCode(result.code))
+    roomCode(id, controller.signal)
+      .then(result => { if (!controller.signal.aborted) setCode(result); })
       .catch(() => { if (!controller.signal.aborted) setCode(null); });
     return () => controller.abort();
   }, [id, attempt]);

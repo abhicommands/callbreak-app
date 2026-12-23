@@ -9,14 +9,6 @@
 @media (max-width: 360px) {
   .online-header:has(.counter-toggle) .hand-access span { display: none; }
 }
-.table-people > summary, .person-row > summary {
-  font-weight: 650;
-  overflow-wrap: anywhere;
-}
-.table-people .watch-count {
-  display: inline-block; margin-left: 8px; border-radius: 12px;
-  font-size: .8rem; line-height: 1.6; padding: 0 8px; color: var(--link); background: var(--tint);
-}
 .table-people h3 {
   font-size: .75rem; letter-spacing: .06em; text-transform: uppercase;
   margin: 18px 0 6px; color: var(--muted);
@@ -24,19 +16,14 @@
 .online-page .table-people p, .online-page .spectator-controls p, .online-page .hand-requests p {
   line-height: 1.4; color: var(--muted); font-size: .86rem;
 }
-.lock-tools, .ban-row, .assign-seat, .person-actions {
+.ban-row, .person-actions {
   display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
 }
-.lock-tools p { flex: 1 1 120px; }
 .person-row { border-top: 1px solid var(--line); }
-.person-row summary small { margin-left: 8px; color: var(--muted); font-weight: 500; }
 .ban-row { justify-content: space-between; padding: 6px 0; }
-.person-row[open], .hand-requests .person-row { padding-bottom: 10px; }
-.assign-seat { align-items: end; margin: 6px 0 12px; }
-.assign-seat label { min-width: 0; flex: 1 1 120px; font-size: .8rem; }
-.assign-seat select { width: 100%; min-width: 0; font-size: 1rem; }
-.assign-seat button, .person-actions button { flex: 1 0 auto; }
-.online-page .person-row button, .online-page .lock-tools button { font-size: .85rem; padding-inline: 10px; }
+.hand-requests .person-row { padding-bottom: 10px; }
+.person-actions button { flex: 1 0 auto; }
+.online-page .person-row button { font-size: .85rem; padding-inline: 10px; }
 .spectator-controls > button { margin-top: 12px; width: 100%; }
 .online-page .spectator-controls form { gap: 8px; }
 .spectator-controls select { width: 100%; min-width: 0; }

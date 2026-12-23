@@ -29,7 +29,7 @@ test("mobile editor and independent viewer follow the same ledger", async ({ bro
     await editor.getByRole("button", { name: "More", exact: true }).tap();
     await expect(editor.getByRole("button", { name: "Copy ledger link" })).toBeVisible();
     const shareLink = editor.url();
-    expect(shareLink).toMatch(/\/ledger\/[a-f0-9]{32}$/);
+    expect(shareLink).toMatch(/\/ledger\/\d{6}$/);
     await expect(editor.getByRole("code")).toHaveText(/^\d{6}$/);
 
     const editorCheckFailed = editor.waitForEvent("requestfailed", (request) => request.url().endsWith("/editor"));
@@ -198,7 +198,7 @@ test("an editor must review live changes before resubmitting a stale draft", asy
     await first.getByText("Scoring & dealer", { exact: true }).click();
     await first.getByLabel(/Auto-award rounds/).check();
     await first.getByRole("button", { name: "Create Ledger" }).click();
-    await expect(first).toHaveURL(/\/ledger\/[a-f0-9]{32}$/);
+    await expect(first).toHaveURL(/\/ledger\/\d{6}$/);
     await second.goto(first.url());
     for (const page of [first, second]) {
       await expect(page.getByText(/Recovery code|Editor Access|Unlock Editing/)).toHaveCount(0);
