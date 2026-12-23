@@ -1,3 +1,4 @@
+import { mutedPage } from "./muted.js";
 import { devices, expect, test } from "@playwright/test";
 import { localWorker } from "../local-worker.js";
 
@@ -5,7 +6,7 @@ test("practice fits small screens, keeps personal preferences and supports singl
   test.setTimeout(100_000);
   const worker = await localWorker({ botDelayMs: 100 });
   const phone = devices[browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7"];
-  const page = await browser.newPage(phone);
+  const page = await mutedPage(browser, phone);
   const button = name => page.getByRole("button", { name, exact: true });
   const revealHighBids = async () => {
     const moreBids = button("More bids");
@@ -28,7 +29,7 @@ test("practice fits small screens, keeps personal preferences and supports singl
     const link = page.url();
     await button("Play online").tap();
     await expect(page.getByLabel("Invite link", { exact: true })).toHaveCount(0);
-    await expect(page.getByRole("code")).toHaveText(/[a-f0-9]{32}/);
+    await expect(page.getByRole("code")).toHaveText(/^\d{6}$/);
     await page.getByText("Timers & payouts", { exact: true }).tap();
     await expect(page.getByLabel("Bot pace")).toHaveCount(0);
     await expect(page.getByLabel(/Minimum total bid/)).toHaveCount(0);
@@ -65,6 +66,19 @@ test("practice fits small screens, keeps personal preferences and supports singl
         }))
       ), { message: `Everything is reachable at ${width} × ${height}` }).toEqual([]);
       expect(await hand.evaluateAll(cards => cards.map(card => card.getAttribute("aria-label")))).toEqual(labels);
+      if (width > height) {
+        const positions = await hand.evaluateAll(cards => cards.map(card => {
+          const rect = card.getBoundingClientRect();
+          return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+        }));
+        expect(Math.max(...positions.map(card => card.top)) - Math.min(...positions.map(card => card.top)),
+          `The hand is one row at ${width} × ${height}`).toBeLessThanOrEqual(10);
+        const felt = await page.locator(".match-layout").boundingBox();
+        expect(Math.min(...positions.map(card => card.left))).toBeGreaterThanOrEqual(felt.x - 1);
+        expect(Math.max(...positions.map(card => card.right))).toBeLessThanOrEqual(felt.x + felt.width + 1);
+        expect(Math.min(...positions.map(card => card.top))).toBeGreaterThan(felt.y + felt.height * .55);
+        expect(Math.max(...positions.map(card => card.bottom))).toBeLessThanOrEqual(felt.y + felt.height + 1);
+      }
       expect(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])).toEqual([width, height]);
       await save(`bid-${width}-${height}`);
     }
@@ -168,6 +182,8 @@ test("practice fits small screens, keeps personal preferences and supports singl
     await expect(legal).toBeVisible({ timeout: 8000 });
     await save("expanded");
     await swipe(-36, 0);
+    await expect(hand).toHaveCount(12);
+    await swipe(0, -36);
     await expectHandAfterPlay(11);
     await tapAfterSwipe("Scores", board);
     await expect(scorecard.locator("tbody tr").first().locator("td")).toHaveCount(4);

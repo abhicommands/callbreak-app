@@ -1,10 +1,11 @@
+import { mutedContext } from "./muted.js";
 import { devices, expect, test } from "@playwright/test";
 import { localWorker } from "../local-worker.js";
 
 test("a phone shows 13 recognizable cards in one row, keeps play open for the ledger and supports self-reactions", async ({ browser }) => {
   const worker = await localWorker();
   const profile = devices[browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7"];
-  const context = await browser.newContext(profile);
+  const context = await mutedContext(browser, profile);
   try {
     await worker.start();
     const page = await context.newPage();
@@ -48,6 +49,23 @@ test("a phone shows 13 recognizable cards in one row, keeps play open for the le
     expect(cards.every(({ exposed }, index) => exposed && (!index || cards[index - 1].x < cards[index].x))).toBe(true);
     expect(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]))
       .toEqual([390, 730]);
+
+    // Rotate the same live hand into both ordinary landscape and a short,
+    // browser-chrome-height viewport. Cards remain a single row at the bottom.
+    for (const size of [{ width: 568, height: 260 }, { width: 844, height: 390 }]) {
+      await page.setViewportSize(size);
+      await row.evaluate(element => Promise.all(element.getAnimations({ subtree: true })
+        .map(animation => animation.finished.catch(() => {}))));
+      const surface = await page.locator(".match-layout").boundingBox();
+      const boxes = await hand.evaluateAll(elements => elements.map(element => element.getBoundingClientRect()));
+      expect(Math.max(...boxes.map(box => box.top)) - Math.min(...boxes.map(box => box.top)))
+        .toBeLessThanOrEqual(10);
+      expect(Math.min(...boxes.map(box => box.left))).toBeGreaterThanOrEqual(surface.x - 1);
+      expect(Math.max(...boxes.map(box => box.right))).toBeLessThanOrEqual(surface.x + surface.width + 1);
+      expect(Math.min(...boxes.map(box => box.top))).toBeGreaterThan(surface.y + surface.height * .55);
+      expect(Math.max(...boxes.map(box => box.bottom))).toBeLessThanOrEqual(surface.y + surface.height + 1);
+    }
+    await page.setViewportSize({ width: 390, height: 730 });
 
     const tableUrl = page.url();
     expect(tableUrl).toBe(ledgerUrl.replace("/ledger/", "/play/"));

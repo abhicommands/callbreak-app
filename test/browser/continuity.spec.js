@@ -1,3 +1,4 @@
+import { mutedContext, mutedPage } from "./muted.js";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { devices, expect, test } from "@playwright/test";
@@ -51,7 +52,7 @@ test("one ledger keeps manual and online games, identities, history, and balance
     await worker.start();
 
     // Create the permanent link, record a complete in-person game, and settle it.
-    const creator = await browser.newPage(phone);
+    const creator = await mutedPage(browser, phone);
     await creator.goto(`${worker.origin}/ledger`);
     for (const [index, name] of names.entries()) await creator.getByRole("textbox", { name: `Player ${index + 1}`, exact: true }).fill(name);
     await creator.getByRole("button", { name: "Create Ledger" }).click();
@@ -79,7 +80,7 @@ test("one ledger keeps manual and online games, identities, history, and balance
     // All four identities move to new devices using the same permanent link.
     const actors = [];
     for (const name of names) {
-      const context = await browser.newContext(phone);
+      const context = await mutedContext(browser, phone);
       contexts.push(context);
       const page = await context.newPage();
       page.setDefaultTimeout(12_000);
@@ -102,7 +103,7 @@ test("one ledger keeps manual and online games, identities, history, and balance
         await page.getByRole("button", { name: "Untimed" }).tap();
         await page.getByRole("button", { name: "Create online game" }).tap();
         await expect(page).toHaveURL(ledgerUrl.replace("/ledger/", "/play/"));
-        await expect(page.getByRole("code")).toHaveText(/[a-f0-9]{32}/);
+        await expect(page.getByRole("code")).toHaveText(/^\d{6}$/);
       }
       await expect(page).toHaveURL(ledgerUrl.replace("/ledger/", "/play/"));
       await expect(page.getByText("You · Online")).toBeVisible();

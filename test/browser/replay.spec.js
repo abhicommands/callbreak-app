@@ -1,3 +1,4 @@
+import { mutedContext } from "./muted.js";
 import { devices, expect, test } from "@playwright/test";
 import { applyCommand, createGame, historyEntries, historyFor } from "../../server/src/services/gameService.js";
 import { localWorker } from "../local-worker.js";
@@ -38,7 +39,7 @@ function historyFixture() {
 test("phone visitors can replay public game history without writing to the ledger", async ({ browser }) => {
   const worker = await localWorker();
   const phone = devices[browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7"];
-  const context = await browser.newContext(phone);
+  const context = await mutedContext(browser, phone);
   let visitorContext;
   const page = await context.newPage();
   const fixture = historyFixture();
@@ -52,7 +53,7 @@ test("phone visitors can replay public game history without writing to the ledge
     const id = ledgerUrl.split("/").at(-1);
     await context.close();
 
-    visitorContext = await browser.newContext(phone);
+    visitorContext = await mutedContext(browser, { ...phone, colorScheme: browser.browserType().name() === "webkit" ? "dark" : "light" });
     const visitor = await visitorContext.newPage();
     visitor.setDefaultTimeout(6000);
     visitor.on("request", (request) => {
@@ -70,6 +71,54 @@ test("phone visitors can replay public game history without writing to the ledge
     await expect(log.getByText("Bids totaled 9. Everyone received their bid + 0.1 without playing.")).toBeVisible();
     await log.getByRole("button", { name: "Previous round" }).tap();
     await expect(log.getByRole("heading", { name: "Round 1" })).toBeVisible();
+    const logScroll = log.getByRole("region", { name: "Cards by trick" });
+    await expect(log.getByRole("table", { name: "Round 1 cards" })).toBeVisible();
+    const portrait = { width: 320, height: 568 };
+    const landscape = { width: 667, height: 320 };
+    for (const size of [portrait, { width: 568, height: 260 }, landscape]) {
+      await visitor.setViewportSize(size);
+      await expect(log).toBeVisible();
+      expect(await log.evaluate(node => node.scrollWidth <= innerWidth + 1 && node.scrollHeight <= innerHeight + 1),
+        `the log dialog should fit in ${size.width} × ${size.height}`).toBe(true);
+      if (process.env.TABLE_SCREENSHOTS) await visitor.screenshot({
+        path: ".tooling/dec22/log-" + browser.browserType().name() + "-" + size.width + ".png", animations: "disabled", scale: "css",
+      });
+      const scrollable = await logScroll.evaluate(node => node.scrollWidth > node.clientWidth);
+      expect(scrollable, "all thirteen tricks fit on wider landscape phones").toBe(size.width < 667);
+
+      const suitColors = await log.locator(".record-card[data-suit]").evaluateAll(cards => {
+        const colors = Object.fromEntries(["S", "H", "D", "C"].map(suit => {
+          const card = cards.find(item => item.dataset.suit === suit);
+          return [suit, getComputedStyle(card).color];
+        }));
+        const firstHeader = document.querySelector('.game-log .log-scroll th:first-child');
+        const region = document.querySelector('.game-log .log-scroll');
+        region.scrollLeft = region.scrollWidth;
+        return { colors, scrolledHeaderLeft: firstHeader.getBoundingClientRect().left,
+          regionLeft: region.getBoundingClientRect().left, scrollLeft: region.scrollLeft };
+      });
+      expect(new Set(Object.values(suitColors.colors)).size, "each suit should have its own readable color").toBe(4);
+      expect(suitColors.colors.H).not.toBe(suitColors.colors.S);
+      expect(suitColors.colors.D).not.toBe(suitColors.colors.S);
+      expect(suitColors.colors.C).not.toBe(suitColors.colors.S);
+      if (scrollable) expect(suitColors.scrollLeft).toBeGreaterThan(0);
+      else expect(suitColors.scrollLeft).toBe(0);
+      expect(Math.abs(suitColors.scrolledHeaderLeft - suitColors.regionLeft)).toBeLessThanOrEqual(12);
+
+      const lastTrick = log.getByRole("button", { name: "Replay Player 1, A of spades, lead, winner" });
+      await lastTrick.scrollIntoViewIfNeeded();
+      await expect(lastTrick).toBeVisible();
+      await lastTrick.tap();
+      const jumpReplay = visitor.getByRole("dialog", { name: "Game replay" });
+      await expect(jumpReplay.getByLabel("Replay position")).toHaveValue("61");
+      await expect(jumpReplay.getByRole("img", { name: "Player 1 played A of spades" })).toBeVisible();
+      for (let card = 2; card <= 4; card++) await jumpReplay.getByRole("button", { name: "Next card" }).tap();
+      await expect(jumpReplay.getByLabel("Replay position")).toHaveValue("64");
+      await expect(jumpReplay.getByText("Player 1 won trick 13", { exact: true })).toBeVisible();
+      await jumpReplay.getByRole("button", { name: "Close replay" }).tap();
+      await logScroll.evaluate(node => { node.scrollLeft = 0; });
+      await visitor.setViewportSize(portrait);
+    }
     await log.getByRole("button", { name: "Replay", exact: true }).tap();
 
     const replay = visitor.getByRole("dialog", { name: "Game replay" });
@@ -97,7 +146,7 @@ test("phone visitors can replay public game history without writing to the ledge
     await expect(replay.getByText("Player 1 won trick 1", { exact: true })).toBeVisible();
     await expect(replay.getByRole("group", { name: "Player 1’s hand" }).locator("[data-card]")).toHaveCount(12);
     const original = visitor.viewportSize();
-    for (const size of [original, { width: 667, height: 375 }]) {
+    for (const size of [original, landscape, { width: 568, height: 260 }]) {
       await visitor.setViewportSize(size);
       expect(await replay.evaluate(d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight)).toBe(true);
       if (process.env.TABLE_SCREENSHOTS) await visitor.screenshot({

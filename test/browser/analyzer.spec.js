@@ -1,3 +1,4 @@
+import { mutedContext } from "./muted.js";
 import { devices, expect, test } from "@playwright/test";
 import { createGame, applyCommand, historyEntries, historyFor } from "../../server/src/services/gameService.js";
 import { gameLogExport } from "../../client/src/pages/game/components/gameLogExport.js";
@@ -39,7 +40,7 @@ function playedGame(number) {
 test("mobile analyzer imports a game log and reads paged public ledger history", async ({ browser }) => {
   const worker = await localWorker();
   const phone = devices[browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7"];
-  const context = await browser.newContext(phone);
+  const context = await mutedContext(browser, phone);
   const page = await context.newPage();
   const first = playedGame(1);
   const second = playedGame(2);

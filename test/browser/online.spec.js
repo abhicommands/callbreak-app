@@ -1,3 +1,4 @@
+import { mutedContext, mutedPage } from "./muted.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { devices, expect, test } from "@playwright/test";
 import { localWorker } from "../local-worker.js";
@@ -9,7 +10,7 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
   const contexts = [];
   try {
     await worker.start();
-    for (let seat = 0; seat < 4; seat++) contexts.push(await browser.newContext(phone));
+    for (let seat = 0; seat < 4; seat++) contexts.push(await mutedContext(browser, phone));
     if (browser.browserType().name() === "webkit") {
       for (const context of contexts) await context.addInitScript(() => {
         Object.defineProperty(document, "fullscreenEnabled", { get: () => false });
@@ -57,7 +58,7 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     await expect(host).toHaveURL(/\/play\/[a-f0-9]{32}$/);
     const invite = host.url().replace("/play/", "/ledger/");
     expect(invite).toMatch(/\/ledger\/[a-f0-9]{32}$/);
-    await expect(host.getByRole("code")).toHaveText(/[a-f0-9]{32}/);
+    await expect(host.getByRole("code")).toHaveText(/^\d{6}$/);
     await expect(host.getByLabel(/Minimum total bid/)).toHaveCount(0);
     await expect(host.getByText("$5 / $10 / $15")).toBeVisible();
     await expect(host.getByRole("button", { name: "Start game" })).toBeDisabled();
@@ -183,13 +184,21 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     await lead.setViewportSize({ width: phone.viewport.height, height: phone.viewport.width });
     await lead.getByRole("button", { name: "Full screen", exact: true }).tap();
     expect(await overflow(lead)).toBe(false);
-    const tableRect = await table(lead).boundingBox();
+    const tableRect = await lead.locator(".match-layout").boundingBox();
     const landscapeHand = await hand(lead).boundingBox();
-    expect(landscapeHand.x).toBeGreaterThanOrEqual(tableRect.x + tableRect.width);
+    expect(landscapeHand.x).toBeGreaterThanOrEqual(tableRect.x - 1);
+    expect(landscapeHand.x + landscapeHand.width).toBeLessThanOrEqual(tableRect.x + tableRect.width + 1);
+    expect(landscapeHand.y).toBeGreaterThan(tableRect.y + tableRect.height * .55);
+    expect(landscapeHand.y + landscapeHand.height).toBeLessThanOrEqual(tableRect.y + tableRect.height + 1);
+    const landscapeCards = await hand(lead).locator("button.playing-card").evaluateAll(elements =>
+      elements.map(element => element.getBoundingClientRect()));
+    expect(Math.max(...landscapeCards.map(rect => rect.top)) -
+      Math.min(...landscapeCards.map(rect => rect.top))).toBeLessThanOrEqual(10);
     const playable = (page) => hand(page).locator("button.playing-card:enabled").first();
     await expect(hand(lead).locator(".playing-card-legal")).toHaveCount(13);
     const cardSize = await playable(lead).boundingBox();
-    expect(Math.min(cardSize.width, cardSize.height)).toBeGreaterThanOrEqual(44);
+    expect(cardSize.height).toBeGreaterThanOrEqual(44);
+    expect(cardSize.width).toBeGreaterThanOrEqual(phone.viewport.height >= 667 ? 44 : 40);
     await playable(lead).tap();
     await expect(playable(lead)).toHaveAttribute("aria-pressed", "true");
     await expect(cards(lead)).toHaveCount(13);
@@ -302,7 +311,7 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
 test("an online ledger backup displays archived scores and the carried balance", async ({ browser }) => {
   const worker = await localWorker();
   const phone = devices[browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7"];
-  const page = await browser.newPage(phone);
+  const page = await mutedPage(browser, phone);
   try {
     await worker.start();
     const hex = (bytes) => randomBytes(bytes).toString("hex");
@@ -353,8 +362,8 @@ test("an online ledger backup displays archived scores and the carried balance",
 test("a fresh phone can take over by exact name only after the active player leaves", async ({ browser }) => {
   const worker = await localWorker();
   const phone = devices[browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7"];
-  const first = await browser.newPage(phone);
-  const second = await browser.newPage(phone);
+  const first = await mutedPage(browser, phone);
+  const second = await mutedPage(browser, phone);
   try {
     await worker.start();
     await first.goto(worker.origin + "/play");

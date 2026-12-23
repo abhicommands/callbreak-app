@@ -1,3 +1,4 @@
+import { mutedContext } from "./muted.js";
 import { test, expect, devices } from "@playwright/test";
 import { localWorker } from "../local-worker.js";
 
@@ -5,8 +6,10 @@ test("mobile editor and independent viewer follow the same ledger", async ({ bro
   test.setTimeout(120_000);
   const worker = await localWorker();
   const phone = browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7";
-  const editorContext = await browser.newContext(devices[phone]);
-  const viewerContext = await browser.newContext(devices[phone]);
+  // This editor deliberately loses a request on reload. WebKit can hand it
+  // to the installed service worker before Playwright's route sees it.
+  const editorContext = await mutedContext(browser, { ...devices[phone], serviceWorkers: "block" });
+  const viewerContext = await mutedContext(browser, devices[phone]);
   try {
     await worker.start();
     const editor = await editorContext.newPage();
@@ -27,7 +30,7 @@ test("mobile editor and independent viewer follow the same ledger", async ({ bro
     await expect(editor.getByRole("button", { name: "Copy ledger link" })).toBeVisible();
     const shareLink = editor.url();
     expect(shareLink).toMatch(/\/ledger\/[a-f0-9]{32}$/);
-    await expect(editor.getByRole("code")).toHaveText(/[a-f0-9]{32}/);
+    await expect(editor.getByRole("code")).toHaveText(/^\d{6}$/);
 
     const editorCheckFailed = editor.waitForEvent("requestfailed", (request) => request.url().endsWith("/editor"));
     await editor.route("**/api/ledger/*/editor", (route) => route.abort(), { times: 1 });
@@ -186,7 +189,7 @@ test("mobile editor and independent viewer follow the same ledger", async ({ bro
 
 test("an editor must review live changes before resubmitting a stale draft", async ({ browser }) => {
   const worker = await localWorker();
-  const context = await browser.newContext();
+  const context = await mutedContext(browser);
   const first = await context.newPage();
   const second = await context.newPage();
   try {
@@ -244,7 +247,7 @@ test("an editor must review live changes before resubmitting a stale draft", asy
 test("the regular ledger handles payments and the next game, and old bookmarks still work", async ({ browser }) => {
   const worker = await localWorker();
   const phone = browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7";
-  const context = await browser.newContext(devices[phone]);
+  const context = await mutedContext(browser, devices[phone]);
   try {
     await worker.start();
     const page = await context.newPage();

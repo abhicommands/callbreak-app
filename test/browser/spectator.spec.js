@@ -1,3 +1,4 @@
+import { mutedContext } from "./muted.js";
 import { devices, expect, test } from "@playwright/test";
 import { localWorker } from "../local-worker.js";
 
@@ -8,7 +9,7 @@ test("spectators see played cards only, request one shared hand, and hosts assig
   const contexts = [];
   try {
     await worker.start();
-    for (let index = 0; index < 4; index++) contexts.push(await browser.newContext(profile));
+    for (let index = 0; index < 4; index++) contexts.push(await mutedContext(browser, profile));
     const [host, guest, watcher, blocked] = await Promise.all(contexts.map(context => context.newPage()));
 
     await host.goto(worker.origin + "/play");
