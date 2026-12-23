@@ -15,7 +15,7 @@ test("the Worker authorizes, commits, broadcasts, restores, and survives a resta
   t.after(() => worker.dispose());
   await worker.start();
   await checkWorker(worker.origin);
-  const id = randomHex(16);
+  let id;
   const editor = randomHex(32);
   const recovery = randomHex(32);
   const setup = {
@@ -27,7 +27,8 @@ test("the Worker authorizes, commits, broadcasts, restores, and survives a resta
     const headers = {};
     if (token) headers.Authorization = `Bearer ${token}`;
     if (body) Object.assign(headers, { "Content-Type": "application/json", "Idempotency-Key": key });
-    const response = await fetch(`${worker.origin}/api/ledger/${seriesId}/${endpoint}`, {
+    const path = endpoint === "setup" ? "setup" : seriesId + "/" + endpoint;
+    const response = await fetch(`${worker.origin}/api/ledger/${path}`, {
       method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body),
     });
     assert.equal(response.headers.get("cache-control"), "no-store");
@@ -53,6 +54,9 @@ test("the Worker authorizes, commits, broadcasts, restores, and survives a resta
   const setupKey = randomUUID();
   const initial = await request("setup", { token: editor, key: setupKey, body: setup });
   assert.equal(initial.status, 201);
+  id = initial.data.id;
+  assert.match(id, /^[1-9]\d{5}$/);
+  assert.equal(initial.data.view.game.seriesId, id);
   assert.equal(initial.data.view.expiresAt, null);
   revision = initial.data.view.revision;
   assert.equal((await request("setup", { token: editor, key: setupKey, body: setup })).data.replayed, true);
@@ -90,14 +94,14 @@ test("the Worker authorizes, commits, broadcasts, restores, and survives a resta
   revision = settings.find(({ status }) => status === 200).data.view.revision;
   await apply("settings", { autoAwardEnabled: true });
 
-  const secondSeriesId = randomHex(16);
   const secondEditor = randomHex(32);
   const second = await request("setup", {
-    seriesId: secondSeriesId,
     token: secondEditor,
     body: { ...setup, recoveryKey: randomHex(32), payload: { ...setup.payload, name: "Another table" } },
   });
   assert.equal(second.status, 201);
+  const secondSeriesId = second.data.id;
+  assert.notEqual(secondSeriesId, id);
   const secondBid = {
     seriesId: secondSeriesId,
     body: {
@@ -190,17 +194,22 @@ test("the Worker authorizes, commits, broadcasts, restores, and survives a resta
   assert.deepEqual(backup.events.at(-1).payload, {});
   assert.ok(!JSON.stringify(backup).includes(newEditor));
 
-  const restoredId = randomHex(16);
+  const restoreAttempt = randomUUID();
   const restoredKey = randomHex(32);
   const restore = {
     expectedRevision: 0, action: "restore", recoveryKey: randomHex(32),
     payload: structuredClone(backup),
   };
   restore.payload.events[1].revision = 100;
-  assert.equal((await request("setup", { token: restoredKey, seriesId: restoredId, body: restore })).status, 400);
-  assert.equal((await request("snapshot", { seriesId: restoredId })).status, 404);
+  const invalidRestore = await request("setup", { token: restoredKey, key: restoreAttempt, body: restore });
+  assert.equal(invalidRestore.status, 400);
+  assert.equal(invalidRestore.data.id, undefined);
+  // A failed restore left no partial ledger under the reserved number.
   restore.payload = backup;
-  assert.equal((await request("setup", { token: restoredKey, seriesId: restoredId, body: restore })).status, 201);
+  const created = await request("setup", { token: restoredKey, key: restoreAttempt, body: restore });
+  assert.equal(created.status, 201);
+  const restoredId = created.data.id;
+  assert.notEqual(restoredId, id);
   assert.deepEqual((await request("history/1", { seriesId: restoredId })).data, { ...settledHistory, ledger: { ...settledHistory.ledger, game: { ...settledHistory.ledger.game, seriesId: restoredId } } });
   assert.deepEqual((await request("export", { token: restoredKey, seriesId: restoredId })).data, backup);
 
@@ -225,7 +234,7 @@ test("inactivity alarms delete the ledger and a backup restores it with a fresh 
 
   const config = { name: "Expiry test", players: ["A", "B", "C", "D"], weights: [1, 2, 3] };
   const newLedger = (action = "create", payload = config) => ({
-    id: randomHex(16),
+    key: randomUUID(),
     editor: randomHex(32),
     setup: { expectedRevision: 0, action, payload, recoveryKey: randomHex(32) },
   });
@@ -233,14 +242,19 @@ test("inactivity alarms delete the ledger and a backup restores it with a fresh 
     const headers = {};
     if (editor) headers.Authorization = `Bearer ${ledger.editor}`;
     if (body) Object.assign(headers, { "Content-Type": "application/json", "Idempotency-Key": key });
-    return fetch(`${worker.origin}/api/ledger/${ledger.id}/${route}`, {
+    const path = route === "setup" ? "setup" : ledger.id + "/" + route;
+    return fetch(`${worker.origin}/api/ledger/${path}`, {
       method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body),
     });
   }
   async function setup(ledger) {
-    const response = await request(ledger, "setup", { editor: true, body: ledger.setup });
+    const response = await request(ledger, "setup", { editor: true, body: ledger.setup, key: ledger.key });
     assert.equal(response.status, 201);
-    return (await response.json()).view;
+    const { id, view } = await response.json();
+    assert.match(id, /^[1-9]\d{5}$/);
+    assert.equal(id, view.game.seriesId);
+    ledger.id = id;
+    return view;
   }
   async function listen(ledger) {
     const socket = new WebSocket(`${worker.origin.replace("http", "ws")}/api/ledger/${ledger.id}/socket`);
@@ -253,7 +267,7 @@ test("inactivity alarms delete the ledger and a backup restores it with a fresh 
   const idle = newLedger();
   const edited = newLedger();
   const [idleView, firstView] = await Promise.all([setup(idle), setup(edited)]);
-  const { code } = await (await request(idle, "code")).json();
+  const code = idle.id;
   assert.match(code, /^\d{6}$/);
   const openByCode = () => fetch(worker.origin + "/api/rooms/" + code);
   assert.equal((await (await openByCode()).json()).id, idle.id);
@@ -298,6 +312,11 @@ test("inactivity alarms delete the ledger and a backup restores it with a fresh 
   assert.deepEqual(await Promise.all([idleSocket.closed, editedSocket.closed]), [4004, 4004]);
   assert.equal((await openByCode()).status, 404);
   assert.equal((await request(idle, "code")).status, 404);
+  assert.equal((await request(idle, "snapshot")).status, 404);
+  const retry = newLedger();
+  await setup(Object.assign(retry, { editor: idle.editor, key: idle.key }));
+  assert.notEqual(retry.id, code);
+  assert.equal((await openByCode()).status, 404);
   assert.equal((await request(idle, "snapshot")).status, 404);
   assert.equal((await request(edited, "snapshot")).status, 404);
   assert.equal((await request(edited, "export", { editor: true })).status, 404);

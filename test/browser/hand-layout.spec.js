@@ -54,10 +54,15 @@ test("a phone shows 13 recognizable cards in one row, keeps play open for the le
     // browser-chrome-height viewport. Cards remain a single row at the bottom.
     for (const size of [{ width: 568, height: 260 }, { width: 844, height: 390 }]) {
       await page.setViewportSize(size);
+      // The visual viewport resize can reach the table a frame after rotation.
+      await expect.poll(() => page.locator(".online-in-game[data-live]")
+        .evaluate(element => Math.round(element.getBoundingClientRect().height))).toBe(size.height);
       await row.evaluate(element => Promise.all(element.getAnimations({ subtree: true })
         .map(animation => animation.finished.catch(() => {}))));
-      const surface = await page.locator(".match-layout").boundingBox();
-      const boxes = await hand.evaluateAll(elements => elements.map(element => element.getBoundingClientRect()));
+      const { surface, boxes } = await hand.evaluateAll(elements => ({
+        surface: elements[0].closest(".match-layout").getBoundingClientRect(),
+        boxes: elements.map(element => element.getBoundingClientRect()),
+      }));
       expect(Math.max(...boxes.map(box => box.top)) - Math.min(...boxes.map(box => box.top)))
         .toBeLessThanOrEqual(10);
       expect(Math.min(...boxes.map(box => box.left))).toBeGreaterThanOrEqual(surface.x - 1);

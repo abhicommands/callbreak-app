@@ -20,7 +20,7 @@ import { RoomDirectory } from "./roomCodes";
 export { RoomDirectory };
 
 interface Env {
-  LEDGER: DurableObjectNamespace<RoomLedger>;
+  LEDGER: DurableObjectNamespace<GameRoom>;
   ROOM_CODES: DurableObjectNamespace<RoomDirectory>;
   LEDGER_IDLE_SECONDS?: string;
   BOT_TEST_DELAY_MS?: string;
@@ -32,7 +32,7 @@ type LedgerRow = { revision: number; editor: string; recovery: string; game: str
 type AuditRow = { revision: number; action: string; payload: string; at: number };
 type Receipt = { revision: number; fingerprint: string };
 
-const ROUTE = /^\/api\/ledger\/([a-f0-9]{32})(?:\/(snapshot|socket|command|setup|editor|recover|export|history|visit|claim)(?:\/([1-9][0-9]*(?:-[1-9][0-9]*)?))?)?$/;
+const ROUTE = /^\/api\/ledger\/([1-9][0-9]{5})(?:\/(snapshot|socket|command|setup|editor|recover|export|history|visit|claim)(?:\/([1-9][0-9]*(?:-[1-9][0-9]*)?))?)?$/;
 const FORMAT = "callbreak-ledger";
 const VERSION = 1;
 const RESTORE_EVENTS = 10_000;
@@ -41,6 +41,8 @@ const IDLE_SECONDS = 7 * 24 * 60 * 60;
 const EXPIRY_KEY = "expiresAt";
 const EXPIRED_MESSAGE = "This ledger expired. Restore a backup from the home page to continue.";
 const directory = (env: Env) => env.ROOM_CODES.getByName("room-codes");
+// Change with the room namespace so a pre-reset setup retry cannot recreate an old number.
+const SETUP_SCOPE = "v18-numeric-rooms";
 
 function snapshot(game: Game, revision: number, expiresAt: number | null, table?: { phase: string; locked?: boolean }) {
   return { version: VERSION, revision, expiresAt, game: publicGame(game), summary: getSummary(game),
@@ -52,7 +54,7 @@ function parseGame(data: string): Game {
   return JSON.parse(data);
 }
 
-export class RoomLedger extends DurableObject<Env> {
+export class GameRoom extends DurableObject<Env> {
   private table: OnlineTable = new OnlineTable(this.ctx, {
     practiceBots: () => this.env.BOT_ROLLOUT === "practice",
     testBotDelay: () => this.env.BOT_TEST_DELAY_MS === "100" ? 100 : undefined,
@@ -160,16 +162,6 @@ export class RoomLedger extends DurableObject<Env> {
     return this.findLedger() ? "ledger" : null;
   }
 
-  issueInvitation(room: string, visitor: string) {
-    // Serialize the directory insert with expiry, including alarm wakeups
-    // where the object name may no longer be available on the context.
-    return this.ctx.blockConcurrencyWhile(async () => {
-      if (!this.invitationMode()) return { missing: true };
-      if (!this.ctx.storage.kv.get("invitationRoom")) this.ctx.storage.kv.put("invitationRoom", room);
-      return { code: await directory(this.env).issue(room, visitor) };
-    });
-  }
-
   private requireActive(expiresAt: number | null) {
     if (expiresAt !== null && expiresAt <= Date.now()) throw new HttpError(410, EXPIRED_MESSAGE);
   }
@@ -245,8 +237,6 @@ export class RoomLedger extends DurableObject<Env> {
       return;
     }
     const sockets = this.ctx.getWebSockets();
-    const expiredId = this.ctx.storage.kv.get<string>("invitationRoom") ?? this.ctx.id.name;
-    if (expiredId) await directory(this.env).remove(expiredId);
     await this.ctx.storage.deleteAll();
     for (const socket of sockets) {
       try {
@@ -596,7 +586,7 @@ export class RoomLedger extends DurableObject<Env> {
         for (const socket of this.ctx.getWebSockets("online-table")) socket.close(1000, "In-person game started");
       }
     }
-    return json(result, route === "setup" && !result.replayed ? 201 : 200);
+    return route === "setup" ? json({ ...result, id: seriesId }, result.replayed ? 200 : 201) : json(result);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -659,42 +649,62 @@ export class RoomLedger extends DurableObject<Env> {
   }
 }
 
+// A short-lived local rate-limit decision keeps repeat requests to the
+// same number off the directory. It never grants access to a seat or hand.
+const visits = new Map<string, number>();
+async function admit(env: Env, ip: string, code: string) {
+  const visit = await digest(ip + "/" + code);
+  if ((visits.get(visit) ?? 0) > Date.now()) return true;
+  const until = await directory(env).admit(await digest(ip), visit);
+  if (!until) return false;
+  if (visits.size >= 1024) visits.delete(visits.keys().next().value!);
+  visits.set(visit, until);
+  return true;
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    const issue = url.pathname.match(/^\/api\/ledger\/([a-f0-9]{32})\/code$/);
-    const resolve = url.pathname.match(/^\/api\/rooms\/([0-9]{6})$/);
-    if (issue || resolve) {
-      if (request.method !== "GET") return json({ error: "Use GET to open a room." }, 405);
-      const origin = request.headers.get("origin");
-      if (origin && origin !== url.origin) return json({ error: "Use the ledger origin." }, 403);
-      try {
-        const visitor = await digest(request.headers.get("CF-Connecting-IP") ?? "local");
-        const codes = directory(env);
-        const limited = () => json({ error: "Too many code attempts. Try again in a few minutes or use the invite link." }, 429);
-        const missing = () => json({ error: "Room not found. Check the six digits or ask for a fresh invitation." }, 404);
-        if (issue) {
-          const issued = await env.LEDGER.getByName(issue[1]).issueInvitation(issue[1], visitor);
-          if (issued.missing) return missing();
-          return issued.code ? json({ code: issued.code }) : limited();
-        }
-        const entry = await codes.resolve(resolve![1], visitor);
-        if (entry.limited) return limited();
-        if (!entry.room) return missing();
-        const mode = await env.LEDGER.getByName(entry.room).invitationMode();
-        return mode ? json({ id: entry.room, mode }) : missing();
-      } catch (error) {
-        return failure(error);
-      }
-    }
+    const setup = url.pathname.match(/^\/api\/(ledger|table)\/setup$/);
+    const check = url.pathname.match(/^\/api\/rooms\/([0-9]{6})$/);
     const match = url.pathname.match(ROUTE) ?? url.pathname.match(TABLE_ROUTE);
-    if (!match) return json({ error: "API route not found." }, 404);
+    // The internal per-room setup path is only reachable after allocation.
+    if ((!setup && !check && !match) || match?.[2] === "setup") return json({ error: "API route not found." }, 404);
     const origin = request.headers.get("origin");
-    if (origin && origin !== url.origin && (request.method !== "GET" || match[2] === "socket")) {
+    if (origin && origin !== url.origin && (check || request.method !== "GET" || match?.[2] === "socket")) {
       return json({ error: "Use the ledger origin." }, 403);
     }
+    const ip = request.headers.get("CF-Connecting-IP") ?? "local";
     try {
-      return await env.LEDGER.get(env.LEDGER.idFromName(match[1])).fetch(request);
+      if (setup) {
+        if (request.method !== "POST") return json({ error: "Use POST to create a room." }, 405);
+        const token = bearer(request);
+        const key = request.headers.get("idempotency-key");
+        if (!key || !/^[a-f0-9-]{16,64}$/.test(key)) throw new HttpError(400, "Provide an idempotency key.");
+        const limit = setup[1] === "ledger" ? BACKUP_BYTES : 4096;
+        assert(Number(request.headers.get("content-length")) <= limit, 413, "Request exceeds the ledger size limit.");
+        assert(request.body && request.headers.get("content-type")?.split(";")[0].trim() === "application/json",
+          415, "Send an application/json request.");
+        const receipt = await digest([SETUP_SCOPE, setup[1], token, key].join("/"));
+        const allocation = await directory(env).allocate(await digest(ip), receipt);
+        if (allocation.limited) return json({ error: "Too many new rooms. Try again in a few minutes." }, 429);
+        if (!allocation.code) return json({ error: "No unused room numbers remain." }, 503);
+        const code = allocation.code;
+        url.pathname = "/api/" + setup[1] + "/" + code + "/setup";
+        return await env.LEDGER.getByName(code).fetch(new Request(url, request));
+      }
+      if (check && request.method !== "GET") return json({ error: "Use GET to open a room." }, 405);
+      const code = check?.[1] ?? match![1];
+      if (!await admit(env, ip, code)) {
+        return json({ error: "Too many code attempts. Try again in a few minutes." }, 429);
+      }
+      const room = env.LEDGER.getByName(code);
+      if (check) {
+        const mode = await room.invitationMode();
+        return mode ? json({ id: code, mode }) :
+          json({ error: "Room not found. Check the six digits or ask for a fresh invitation." }, 404);
+      }
+      return await room.fetch(request);
     } catch (error) {
       return failure(error);
     }

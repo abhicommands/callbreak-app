@@ -117,7 +117,7 @@ test("mobile analyzer imports a game log and reads paged public ledger history",
     await expect(page.getByRole("alert")).toBeVisible();
 
     await page.getByRole("tab", { name: "Ledger" }).tap();
-    await page.getByRole("textbox", { name: "Ledger link or code" }).fill(`${worker.origin}/ledger/${"a".repeat(32)}`);
+    await page.getByRole("textbox", { name: "Ledger link or code" }).fill(`${worker.origin}/ledger/563412`);
     await page.getByRole("button", { name: "Analyze ledger" }).tap();
     await expect(page.getByRole("heading", { name: "Game 2" })).toBeVisible();
     await expect(page.getByLabel("Game", { exact: true })).toHaveValue("2");

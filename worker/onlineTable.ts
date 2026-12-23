@@ -11,7 +11,7 @@ import {
   requestHand, revokeAccess, samePerson, seatLimit, shareRequests, spectatorView, type Access, type Player, type Viewer,
 } from "./tableAccess";
 
-export const TABLE_ROUTE = /^\/api\/table\/([a-f0-9]{32})(?:\/(setup|join|command|recover|socket|export))?$/;
+export const TABLE_ROUTE = /^\/api\/table\/([1-9][0-9]{5})(?:\/(setup|join|command|recover|socket|export))?$/;
 export const TABLE_KEY = "onlineTable";
 const SOCKET_TAG = "online-table";
 const SOCKET_PROTOCOL = "callbreak";
@@ -1248,7 +1248,7 @@ export class OnlineTable {
     const key = request.headers.get("idempotency-key");
     if (route === "command") assert(key && /^[a-f0-9-]{16,64}$/.test(key), 400, "Provide an idempotency key.");
     const status = await this.mutate(id, route, token, fields, replacement, key, arrival);
-    return json({ accepted: true }, status);
+    return json(route === "setup" ? { accepted: true, id } : { accepted: true }, status);
   }
 
   private async mutate(id: string, route: string, token: string, fields: Payload,

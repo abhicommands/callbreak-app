@@ -315,7 +315,6 @@ test("an online ledger backup displays archived scores and the carried balance",
   try {
     await worker.start();
     const hex = (bytes) => randomBytes(bytes).toString("hex");
-    const id = hex(16);
     const names = ["Maya", "Kiran", "Ravi", "Nina"];
     const players = names.map((name, index) => ({ name, id: String(index + 1) }));
     const events = [];
@@ -328,13 +327,15 @@ test("an online ledger backup displays archived scores and the carried balance",
     }
     record("next-online-game", { players: [...players].reverse(), startDealerIndex: 1 });
     record("award-online-round", { round: 1, players: [...players].reverse(), bids: { 1: 3, 2: 2, 3: 2, 4: 2 } });
-    const response = await fetch(`${worker.origin}/api/ledger/${id}/setup`, {
+    const response = await fetch(`${worker.origin}/api/ledger/setup`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${hex(32)}`, "Idempotency-Key": randomUUID() },
       body: JSON.stringify({ expectedRevision: 0, action: "restore", recoveryKey: hex(32),
         payload: { format: "callbreak-ledger", version: 1, events } }),
     });
     expect(response.status).toBe(201);
+    const { id } = await response.json();
+    expect(id).toMatch(/^[1-9]\d{5}$/);
     await page.goto(`${worker.origin}/ledger/${id}`);
     await expect(page.getByRole("heading", { name: "Game 2 · Friday" })).toBeVisible();
     await page.getByRole("button", { name: "History", exact: true }).tap();

@@ -31,17 +31,13 @@ export async function request(path, { token, body, key, signal } = {}) {
   return data;
 }
 
-export function setupLedger(payload, action) {
-  const seriesId = randomHex(16);
-  const editorKey = randomHex(32);
+// Keep the private credential and request key stable if a phone retries
+// after losing the setup response. Only the server chooses the room number.
+export function roomSetup(kind, body) {
+  const token = randomHex(32);
   const key = crypto.randomUUID();
   return {
-    seriesId,
-    editorKey,
-    submit: () => request(`${ledgerPath(seriesId)}/setup`, {
-      token: editorKey,
-      key,
-      body: { expectedRevision: 0, action, payload },
-    }),
+    token,
+    submit: () => request(`/api/${kind}/setup`, { token, key, body }),
   };
 }

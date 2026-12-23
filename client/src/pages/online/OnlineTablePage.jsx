@@ -4,7 +4,7 @@ import { readTableSettings } from "./readTableSettings.js";
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import TableLedger from "./TableLedger.jsx";
-import { ledgerPath, randomHex, request } from "../../api.js";
+import { ledgerPath, randomHex, request, roomSetup } from "../../api.js";
 import useExpandedTable from "./useExpandedTable.js";
 import touchButtonRef from "./touchButtonRef.js";
 import { unlockAudio } from "./tableAudio.js";
@@ -24,8 +24,6 @@ import { seatKey, tablePath, useTable } from "./useTable.js";
 import "./online.css";
 import "./spectators.css";
 
-const tableIdPattern = /^[a-f0-9]{32}$/;
-
 export function OnlineHome() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -43,14 +41,12 @@ export function OnlineHome() {
     const settings = readTableSettings(form);
     const input = JSON.stringify([name, player, settings]);
     if (createAttempt.current?.input !== input) {
-      createAttempt.current = { id: randomHex(16), token: randomHex(32), input };
+      createAttempt.current = { input, ...roomSetup("table", { name, player, settings }) };
     }
-    const { id, token } = createAttempt.current;
+    const attempt = createAttempt.current;
     try {
-      localStorage.setItem(seatKey(id), token);
-      await request(`${tablePath(id)}/setup`, {
-        token, key: crypto.randomUUID(), body: { name, player, settings },
-      });
+      const { id } = await attempt.submit();
+      localStorage.setItem(seatKey(id), attempt.token);
       navigate(`/play/${id}`);
     } catch (err) {
       setError(err.message);
@@ -86,9 +82,6 @@ export function OnlineHome() {
 }
 
 export function OnlineTablePage({ tableId }) {
-  if (!tableIdPattern.test(tableId)) {
-    return <main className="online-page"><Link to="/play">Online Callbreak</Link><p>That table link is invalid.</p></main>;
-  }
   return <Room tableId={tableId} />;
 }
 

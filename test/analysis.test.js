@@ -143,7 +143,7 @@ test("side-game history reads only earlier scores, keeps the caller lead and mod
   const tricks = makeRoundLog().rounds[0].tricks.map(t => ({ plays: t.plays, winner: t.winnerSeat }));
   applyCommand(game, "close-online-side", { round: 2, tricks }, 5);
   applyCommand(game, "award-online-round", { round: 2, players, bids: award }, 6);
-  const code = "a".repeat(32);
+  const code = "765432";
   const mocked = t.mock.method(globalThis, "fetch", async (path, options) => {
     assert.equal(options.method, "GET");
     assert.equal(options.headers.Authorization, undefined);
@@ -206,8 +206,9 @@ test("older rules and score-only ledger entries are not graded as live card choi
   assert.equal(row.decisions.length, 0);
   assert.deepEqual(row.players.map(p => p.points), [3, 3, 3, 4]);
   assert.throws(() => reviewGame({ format: "callbreak-ledger" }), /ledger backup/);
-  const key = "a".repeat(32);
-  assert.equal(ledgerCode(" " + key.toUpperCase() + " "), key);
+  const key = "546123";
+  assert.equal(ledgerCode(" " + key + " "), key);
+  assert.throws(() => ledgerCode("a".repeat(32)));
   assert.equal(ledgerCode("https://example.org/ledger/" + key + "?q=1#editor"), key);
   assert.equal(ledgerCode("/play/" + key), key);
   assert.equal(ledgerCode(" 123 456 "), "123456");

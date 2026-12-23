@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { Routes, Route, Navigate, Link, useLocation, useParams } from "react-router-dom";
-import { knownRoom, resolveCode, roomCode, roomPath } from "./invitations.js";
+import React from "react";
+import { Routes, Route, Navigate, Link, useParams } from "react-router-dom";
 import Appearance from "./Appearance.jsx";
 import Home from "./pages/Home.jsx";
 import Landing from "./pages/Landing.jsx";
@@ -9,35 +8,12 @@ import { OnlineHome, OnlineTablePage } from "./pages/online/OnlineTablePage.jsx"
 
 const Analyzer = React.lazy(() => import("./pages/analyzer/Analyzer.jsx"));
 
-function RoomRoute({ page, code }) {
-  const { search, hash } = useLocation();
-  const numeric = /^\d{6}$/.test(code);
-  const [result, setResult] = useState(() => numeric && knownRoom(code) ? { id: knownRoom(code) } : null);
-  useEffect(() => {
-    if (result) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    // Normalize older bookmarks, keeping the full route usable during a
-    // directory outage or if a new code cannot be issued immediately.
-    const lookup = numeric ? resolveCode(code, signal) :
-      roomCode(code, signal).then(() => ({ redirect: roomPath(page, code) }), () => ({ id: code }));
-    lookup.then(value => { if (!signal.aborted) setResult(value); })
-      .catch(error => { if (!signal.aborted) setResult({ error: error.message }); });
-    return () => controller.abort();
-  }, [code, numeric, page, result]);
-
-  if (!result) return <p role="status">Opening room…</p>;
-  if (result.error) return <main className="online-page"><p role="alert">{result.error}</p><Link to="/">Try another code</Link></main>;
-  if (result.redirect) return <Navigate replace to={{ pathname: result.redirect, search, hash }} />;
-  return page === "play" ? <OnlineTablePage tableId={result.id} /> : <GamePage seriesId={result.id} />;
-}
-
 function RoomPage({ page }) {
   const { code } = useParams();
-  if (!/^(?:\d{6}|[a-f0-9]{32})$/.test(code)) {
+  if (!/^[1-9]\d{5}$/.test(code)) {
     return <main className="online-page"><p role="alert">That room link is invalid.</p><Link to="/">Try another code</Link></main>;
   }
-  return <RoomRoute key={page + code} page={page} code={code} />;
+  return page === "play" ? <OnlineTablePage key={code} tableId={code} /> : <GamePage key={code} seriesId={code} />;
 }
 
 export default function App() {

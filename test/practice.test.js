@@ -13,9 +13,6 @@ test("smart bot games post balances and log their decisions @extended",
     const worker = await localWorker({ botDelayMs: 100 });
     t.after(() => worker.dispose());
     await worker.start();
-    const id = hex(16);
-    const ledger = worker.origin + "/api/ledger/" + id;
-    const table = worker.origin + "/api/table/" + id;
     const editor = hex(32);
     const phone = hex(32);
     async function request(url, token, body, status = 200, key = randomUUID()) {
@@ -29,10 +26,13 @@ test("smart bot games post balances and log their decisions @extended",
       return data;
     }
 
-    const { view: manual } = await request(ledger + "/setup", editor, {
+    const { id, view: manual } = await request(worker.origin + "/api/ledger/setup", editor, {
       expectedRevision: 0, action: "create", recoveryKey: hex(32),
       payload: { players: ["A", "B", "C", "D"], name: "Friday", rulesVersion: 2, weights: [5, 10, 15] },
     }, 201);
+    assert.equal(id, manual.game.seriesId);
+    const ledger = worker.origin + "/api/ledger/" + id;
+    const table = worker.origin + "/api/table/" + id;
     let revision = manual.revision;
     async function book(action, payload) {
       const { view } = await request(ledger + "/command", editor, { action, payload, expectedRevision: revision });
@@ -216,13 +216,12 @@ test("smart bot games post balances and log their decisions @extended",
     assert.deepEqual(receipt.waivedBotTransfers, summary.botTransfers);
 
     const backup = await request(table + "/export", phone);
-    const restored = worker.origin + "/api/ledger/" + hex(16);
-    const copy = await request(restored + "/setup", hex(32), {
+    const copy = await request(worker.origin + "/api/ledger/setup", hex(32), {
       expectedRevision: 0, action: "restore", recoveryKey: hex(32), payload: backup,
     }, 201);
     assert.deepEqual(copy.view.game.payments.at(-1), receipt);
     assert.deepEqual(copy.view.summary.transfersDue, []);
-    assert.deepEqual((await request(restored + "/history/2", phone)).logs, archived.logs);
+    assert.deepEqual((await request(worker.origin + "/api/ledger/" + copy.id + "/history/2", phone)).logs, archived.logs);
 
     // Older shared table links also support claims and invalidate the former seat.
     await waitFor(() => host.view.turn === host.view.seat);

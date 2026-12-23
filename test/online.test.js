@@ -156,10 +156,9 @@ test("online scoring finishes five deals and settles only when the roster stayed
 });
 
 function harness(t, origin) {
-  const id = hex(16);
   const recovery = hex(32);
-  const path = `/api/table/${id}`;
-  const ledger = `/api/ledger/${id}`;
+  let path;
+  let ledger;
   const sockets = new Set();
   t.after(() => { for (const socket of sockets) socket.close(); });
 
@@ -218,8 +217,17 @@ function harness(t, origin) {
     return player.view;
   }
 
+  async function createTable(options) {
+    const result = await request("/api/table/setup", options);
+    assert.match(result.data.id, /^[1-9]\d{5}$/);
+    if (path) assert.equal(path, "/api/table/" + result.data.id);
+    path = "/api/table/" + result.data.id;
+    ledger = "/api/ledger/" + result.data.id;
+    return result;
+  }
+
   async function setup(settings = { bidSeconds: 0, playSeconds: 0 }) {
-    const result = await request(`${path}/setup`, { player: players[0],
+    const result = await createTable({ player: players[0],
       body: { name: "Friday", player: players[0].name, recovery, settings } });
     assert.equal(result.status, 201);
     await players[0].connect();
@@ -258,7 +266,8 @@ function harness(t, origin) {
     return played;
   }
 
-  return { id, path, ledger, recovery, players, actor, request, command, apply, setup, join, bidAll, playDeal };
+  return { get path() { return path; }, get ledger() { return ledger; },
+    recovery, players, actor, request, command, apply, setup, createTable, join, bidAll, playDeal };
 }
 
 test("the Worker rollback starts score-only bot games without changing the online rules", async t => {
@@ -320,13 +329,12 @@ for (const finalBids of [[3, 2, 2, 2], [1, 1, 1, 1]]) {
     const archive = await game.request(game.path + "/export", { player: host });
     assert.equal(archive.status, 200);
     assert.equal(archive.data.events.filter(event => event.action === "award-online-round").length, 4);
-    const restoredId = hex(16);
-    const restored = await game.request("/api/ledger/" + restoredId + "/setup", {
+    const restored = await game.request("/api/ledger/setup", {
       player: game.actor("Restore"),
       body: { expectedRevision: 0, action: "restore", recoveryKey: hex(32), payload: archive.data },
     });
     assert.equal(restored.status, 201);
-    const history = await game.request("/api/ledger/" + restoredId + "/history/1");
+    const history = await game.request("/api/ledger/" + restored.data.id + "/history/1");
     assert.deepEqual(history.data.ledger.game.roundData, host.view.scores.game.roundData);
     assert.deepEqual(history.data.logs.map(log => log.round), [1, 2, 3, 4, 5]);
     assert.deepEqual(history.data.logs.filter(log => log.tricks.length).map(log => log.round), [5]);
@@ -685,13 +693,12 @@ test("four authenticated players keep prior bids, recover seats, substitute, and
     assert.equal(archive.data.events.filter(({ action }) => action === command).length, 2);
   }
   assert.equal(archive.data.events.filter(({ action }) => action === "record-online-round").length, 5);
-  const restoredId = hex(16);
-  const restored = await game.request(`/api/ledger/${restoredId}/setup`, {
+  const restored = await game.request("/api/ledger/setup", {
     player: game.actor("Restore"), body: { expectedRevision: 0, action: "restore", recoveryKey: hex(32), payload: archive.data },
   });
   assert.equal(restored.status, 201);
   assert.deepEqual(restored.data.view.game.roundData, {});
-  const restoredHistory = await game.request(`/api/ledger/${restoredId}/history/1`);
+  const restoredHistory = await game.request(`/api/ledger/${restored.data.id}/history/1`);
   assert.deepEqual(restoredHistory.data.ledger.game.roundData, completed.game.roundData);
   assert.deepEqual(restoredHistory.data.ledger.summary.gamePayouts, completed.summary.gamePayouts);
   assert.equal((await game.request(`${game.ledger}/snapshot`)).status, 200);
@@ -872,11 +879,10 @@ test("a recurring group switches modes, keeps member IDs, confirms payments once
   assert.equal(host.view.seats[host.view.seat].id, hostId);
   assert.deepEqual(host.view.settings.weights, [5, 10, 15]);
   const file = await game.request(game.path + "/export", { player: host });
-  const other = "/api/ledger/" + hex(16);
-  const restored = await game.request(other + "/setup", { player: host, body: { action: "restore",
+  const restored = await game.request("/api/ledger/setup", { player: host, body: { action: "restore",
     expectedRevision: 0, recoveryKey: hex(32), payload: file.data } });
   assert.equal(restored.status, 201);
-  const history = await game.request(other + "/history/2");
+  const history = await game.request("/api/ledger/" + restored.data.id + "/history/2");
   assert.deepEqual(history.data.ledger.game.payments, paid.game.payments);
 });
 
@@ -1041,9 +1047,9 @@ test("new groups need no backup codes and the same name reclaims a departed lobb
   await worker.start();
   const game = harness(t, worker.origin);
   const [host] = game.players;
-  const setup = { player: host, body: { name: "Friday", player: host.name, settings: { currency: "NPR", cardCounter: true } } };
-  assert.equal((await game.request(game.path + "/setup", setup)).status, 201);
-  assert.equal((await game.request(game.path + "/setup", setup)).status, 200);
+  const setup = { key: randomUUID(), player: host, body: { name: "Friday", player: host.name, settings: { currency: "NPR", cardCounter: true } } };
+  assert.equal((await game.createTable(setup)).status, 201);
+  assert.equal((await game.createTable(setup)).status, 200);
   await host.connect();
   await game.apply(host, "leave");
   const newDevice = game.actor(host.name);

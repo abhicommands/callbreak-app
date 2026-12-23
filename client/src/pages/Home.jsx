@@ -2,7 +2,7 @@ import { invitationPath } from "../invitations.js";
 import React, { useRef, useState } from "react";
 import Setup from "./Setup.jsx";
 import { useNavigate } from "react-router-dom";
-import { editorStorageKey, setupLedger } from "../api.js";
+import { editorStorageKey, roomSetup } from "../api.js";
 import { PayoutFields } from "./online/TableSettings.jsx";
 import { readPayoutSettings } from "./online/readTableSettings.js";
 
@@ -27,21 +27,12 @@ export default function Home() {
   async function submit(payload, action) {
     const input = JSON.stringify({ action, payload });
     if (pending.current?.input !== input) {
-      pending.current = { input, ...setupLedger(payload, action) };
+      pending.current = { input, ...roomSetup("ledger", { expectedRevision: 0, action, payload }) };
     }
     const attempt = pending.current;
-    // Keep the editor key available even if the setup response is lost.
-    localStorage.setItem(editorStorageKey(attempt.seriesId), attempt.editorKey);
-    try {
-      await attempt.submit();
-    } catch (error) {
-      if (error.status && error.status < 500) {
-        localStorage.removeItem(editorStorageKey(attempt.seriesId));
-        pending.current = null;
-      }
-      throw error;
-    }
-    navigate(`/ledger/${attempt.seriesId}`);
+    const { id } = await attempt.submit();
+    localStorage.setItem(editorStorageKey(id), attempt.token);
+    navigate(`/ledger/${id}`);
   }
 
   async function onCreate(event) {
