@@ -44,7 +44,7 @@ On macOS, local phone tests automatically open the installed Brave browser with 
 
 ### One-time production reset
 
-Production uses fresh SQLite storage in `ClubLedger` and a separate `RoomCodes` directory starting with `v14-club-ledger`. The switch disconnects existing tables and invalidates previous session links. Keep historical migration tags in place. The separate `--env preview` Worker continues using its original `Ledger` namespace with its own directory. Cloudflare branch previews have isolated storage.
+Production uses fresh SQLite storage in `ClubLedger` and a separate `RoomCodes` directory starting with `v14-club-ledger`. After verification of the switch, `v15-retire-session-ledger` deletes the previous `SessionLedger` namespace with all old rooms, ledgers, history and sessions. Keep historical migration tags in place. The separate `--env preview` Worker continues using its original `Ledger` namespace with its own directory. Cloudflare branch previews have isolated storage.
 
 ## One link for the group
 

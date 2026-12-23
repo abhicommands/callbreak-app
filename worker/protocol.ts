@@ -119,6 +119,7 @@ export function matches(actual: string, expected: string) {
 export const jsonHeaders = {
   "Content-Type": "application/json",
   "Cache-Control": "no-store",
+  "X-Robots-Tag": "noindex, nofollow",
   "X-Content-Type-Options": "nosniff",
   "Cross-Origin-Resource-Policy": "same-origin",
 };
