@@ -41,7 +41,8 @@ export default function LedgerAccess({ seriesId, editorKey }) {
           <button style={lightBtnStyle} disabled={busy} onClick={exportLedger}>Export Ledger</button>
         )}
       </div>
-      <p className="ledger-note">Share only with friends. Anyone with the code or link can sign in by name, including as the host.</p>
+      <p className="ledger-note">Share only with friends. Anyone with the code or link can read the ledger.
+        Opening it doesn’t take a seat. Use Play to join or return. On unlocked tables, a visitor can claim an unprotected name.</p>
       {status && <p role="status">{status}</p>}
     </Card>
   );

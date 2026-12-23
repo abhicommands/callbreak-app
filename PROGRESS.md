@@ -4,9 +4,9 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 ## Integrated milestones
 
-- The same six digits appear in table and ledger URLs. Existing player permissions still use private session tokens. Expiry retires the code without retaining the room ID. Production switches both storage bindings to `RoomLedger` and `RoomDirectory` in v16.
+- The same six digits appear in table and ledger URLs. Existing player permissions still use private session tokens. Expiry retires the code without retaining the room ID. Production switched to `RoomLedger` and `RoomDirectory` in v16. Both code lookups, the lobby, ledger and history went from 200 to 404 before v17 retires both old namespaces.
 - **Manage table** combines dealer selection, swaps, spectator assignment, host transfer, moderation and locking. Drag or tap to move. A swap keeps its position across substitutions and cannot change live hands.
-- Browser checks use one headless worker with bundled Chromium and WebKit. Audio is muted and no installed browsers launch.
+- Browser checks use one headless worker with bundled Chromium and WebKit. Audio is muted and no installed browsers launch. Both profiles passed the short-link, ledger return, drag and tap, spectator consent, host transfer and lock checks. Worker checks also covered expiry and substitution after a swap.
 
 - Six-digit public codes resolve to a live table or ledger. Code lookup is rate limited and never issues a seat credential. Production switched to `ClubLedger` and `RoomCodes` in v14. The old test lobby, ledger and history each returned 200 before release and 404 afterward. Migration v15 deletes the retired `SessionLedger` namespace.
 - Play again returns everyone to the lobby with the next dealer, seats and settings. The host can rearrange players and change settings before Start.

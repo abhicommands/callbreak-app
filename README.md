@@ -44,7 +44,7 @@ Phone tests use bundled headless Chromium and WebKit with one worker. The harnes
 
 ### One-time production reset
 
-Production uses fresh SQLite storage in `RoomLedger` and a separate `RoomDirectory` starting with `v16-room-ledger`. This switch disconnects all previous rooms and invalidates their codes, links and sessions. Keep historical migration tags in place. The separate `--env preview` Worker continues using its original `Ledger` and `RoomCodes` namespaces. Cloudflare branch previews have isolated storage.
+Production uses fresh SQLite storage in `RoomLedger` and a separate `RoomDirectory` starting with `v16-room-ledger`. After the new bindings were verified, `v17-retire-club-ledger` deletes the previous `ClubLedger` and `RoomCodes` namespaces with their games, ledgers, sessions and invitations. Keep historical migration tags in place. The separate `--env preview` Worker continues using its original `Ledger` and `RoomCodes` namespaces. Cloudflare branch previews have isolated storage.
 
 ## One link for the group
 
