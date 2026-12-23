@@ -44,7 +44,7 @@ Phone tests use bundled headless Chromium and WebKit with one worker. The harnes
 
 ### One-time production reset
 
-Production uses a fresh `GameRoom` namespace from `v18-numeric-rooms`. Keep `RoomDirectory` and its `room-codes` object across resets. Its upgrade retains every active and retired number in the previous directory and drops the old room mappings. Change `SETUP_SCOPE` whenever replacing the room namespace so pre-reset retries cannot recreate a room. Keep historical migration tags in place. The separate `--env preview` Worker continues using its isolated `Ledger` and `RoomCodes` namespaces.
+Production uses a fresh `GameRoom` namespace from `v18-numeric-rooms`. After the production switch, `v19-retire-room-ledger` removes the previous `RoomLedger` namespace and its games, ledgers and sessions. Keep `RoomDirectory` and its `room-codes` object across resets. Its upgrade retains every active and retired number in the previous directory and drops the old room mappings. Change `SETUP_SCOPE` whenever replacing the room namespace so pre-reset retries cannot recreate a room. Keep historical migration tags in place. The separate `--env preview` Worker continues using its isolated `Ledger` and `RoomCodes` namespaces.
 
 ## One link for the group
 

@@ -4,6 +4,8 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 ## Integrated milestones
 
+- The v18 production switch returned 404 for both old invitations, the host and editor sessions, the ledger, history and direct numeric reads. The v19 migration deletes only `RoomLedger`. Keep `RoomDirectory` and its `room-codes` object intact on future resets. The new flow passed the focused Worker checks and muted Chromium and WebKit phone profiles.
+
 - The six-digit number is the room ID for setup, restores, URLs, sockets, Analyzer and browser sessions. The Worker assigns numbers atomically. The v18 switch creates fresh `GameRoom` storage while the existing `RoomDirectory` retains issued numbers as integers. Local migration verified both active and expired codes remain reserved and the old mappings are gone.
 
 - The same six digits appear in table and ledger URLs. Existing player permissions still use private session tokens. Expiry retires the code without retaining the room ID. Production switched to `RoomLedger` and `RoomDirectory` in v16. Both code lookups, the lobby, ledger and history went from 200 to 404 before v17 retires both old namespaces.
