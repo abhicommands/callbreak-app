@@ -63,7 +63,9 @@ type Active = Common & {
   emptySince?: number;
   sleeping?: boolean;
   pausedBy?: string;
-  nextOrder?: string[];
+  // The next deal maps display positions to actual seats. A replacement
+  // inherits the open position without changing the order or any live hand.
+  seatOrder?: number[];
   nextDealerId?: string;
   replacedByBots?: Record<string, Player>;
   nextDealAt?: number;
@@ -121,7 +123,7 @@ const revealUntil = (deal: Deal | null) => deal?.lastTrick?.automatic ?
 
 function startingSeats(room: Active, previous: Identity[]) {
   const seated = occupied(room);
-  if (room.nextOrder) return room.nextOrder.map(id => seated.find(p => p.id === id)!);
+  if (room.seatOrder) return room.seatOrder.map(index => room.seats[index]!);
   if (!room.hasLedger) return shuffled(seated) as Player[];
   if (room.prepared || room.rematchLobby) return seated;
   // A fresh lobby can refill in any order. Keep returning players in their
@@ -391,7 +393,7 @@ export class OnlineTable {
       savedName: seat < 0 && room.hasLedger ? this.knownPlayer(token)?.name : undefined, pausedBy: room.pausedBy, sleeping: Boolean(room.sleeping),
       canTakeHost: seat >= 0 && !host && !room.seats[seat]?.left && this.claimable(room, now),
       canStartFresh: Boolean(!viewer && room.sleeping && (host || !occupied(room).some(p => !p.left && live.has(p.token))) && !this.ledger.pendingTie()),
-      nextOrder: room.nextOrder, nextDealerId: room.nextDealerId,
+      seatOrder: room.seatOrder, nextDealerId: room.nextDealerId,
       reactions: Object.fromEntries(Object.entries(room.reactions ?? {}).filter(([, reaction]) => now - reaction.at < 2500)),
       autoNotice: seat >= 0 ? room.notices?.[room.seats[seat]!.id] : undefined,
       turnVersion: turnVersion(room), round: room.round, dealer: deal?.side?.bidder ?? room.dealer,
@@ -688,11 +690,11 @@ export class OnlineTable {
       room.round++;
       room.dealer = nextSeat(room.dealer);
     }
-    if (room.nextOrder) {
+    if (room.seatOrder) {
       const dealer = room.seats[room.dealer]!.id;
-      room.seats = room.nextOrder.map(id => occupied(room).find(p => p.id === id)!);
+      room.seats = room.seatOrder.map(index => room.seats[index]);
       room.dealer = room.seats.findIndex(p => p!.id === dealer);
-      delete room.nextOrder;
+      delete room.seatOrder;
     }
     delete room.nextDealAt;
     this.startDeal(room);
@@ -829,7 +831,6 @@ export class OnlineTable {
   private toggleBots(room: Active, live: Set<string>) {
     assert(!room.locked, 409, "Unlock the table to change bot seats.");
     assert(room.phase === "lobby", 409, "Change bot seats in the lobby.");
-    delete room.nextOrder;
     if (occupied(room).some(p => p.bot)) {
       room.seats = room.seats.map(player => {
         if (!player?.bot) return player;
@@ -901,7 +902,6 @@ export class OnlineTable {
     } else {
       room.seats[seat] = null;
     }
-    delete room.nextOrder;
   }
 
   private assignViewer(room: Active, viewer: Viewer, target: number, at: number, live: Set<string>) {
@@ -916,7 +916,6 @@ export class OnlineTable {
       this.vacate(room, target, stays ? "spectate" : "remove");
     }
     room.seats[target] = null;
-    delete room.nextOrder;
     const incoming = this.joinedPlayer(room, viewer.token, viewer.name, at);
     if (during && room.deal) {
       const deal = room.deal;
@@ -996,7 +995,6 @@ export class OnlineTable {
       else {
         assert(betweenDeals(room), 409, "Finish the current deal first.");
         room.seats[seat] = null;
-        delete room.nextOrder;
       }
       return { room };
     }
@@ -1067,11 +1065,23 @@ export class OnlineTable {
       room.nextDealerId = value as string;
       return { room };
     }
+    if (action === "swap") {
+      const index = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n < 4;
+      if (!betweenDeals(room) || !index(target) || !index(value) || target === value) {
+        throw new HttpError(409, "Choose two different seats between deals.");
+      }
+      const order = room.seatOrder ?? [0, 1, 2, 3];
+      const first = order.indexOf(target);
+      const second = order.indexOf(value);
+      [order[first], order[second]] = [order[second], order[first]];
+      room.seatOrder = order;
+      return { room };
+    }
     if (action === "order") {
       const ids = occupied(room).map(p => p.id);
       assert(betweenDeals(room) && seatsReserved(room) && Array.isArray(value) && value.length === 4 &&
         new Set(value).size === 4 && value.every(id => ids.includes(id)), 409, "Choose all four seats between deals.");
-      room.nextOrder = value as string[];
+      room.seatOrder = (value as string[]).map(id => ids.indexOf(id));
       return { room };
     }
     if (action === "end") {
@@ -1139,7 +1149,7 @@ export class OnlineTable {
       const dealerId = room.nextDealerId ?? prior.nextDealerId;
       let dealer = players.findIndex(player => player.id === dealerId);
       if (dealer < 0) dealer = previous.findIndex(player => player.id === prior.nextDealerId);
-      delete room.nextOrder;
+      delete room.seatOrder;
       delete room.nextDealerId;
       delete room.replacedByBots;
       room.seats = players;

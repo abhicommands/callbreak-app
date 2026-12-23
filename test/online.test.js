@@ -343,7 +343,7 @@ for (const finalBids of [[3, 2, 2, 2], [1, 1, 1, 1]]) {
     await game.apply(host, "settings", { value: { ...saved.settings, weights: [10, 20, 30], cardCounter: true } });
     const openingSeat = saved.seats.findIndex(p => p.id === opener);
     if (finalTotal === 4) {
-      // Moving registered guests through the spectator list clears nextOrder.
+      // Move registered guests through the spectator list.
       // The earlier ledger roster must not undo those moves at Start.
       const [a, b] = saved.seats.map((_, i) => i).filter(i => i !== saved.seat && saved.seats[i].id !== dealer);
       await game.apply(host, "spectate", { target: a });
@@ -1096,6 +1096,41 @@ test("ledger visitors can watch without taking a seat and only the departing dev
   await game.apply(guest, "return", { revision: data.revision });
   assert.deepEqual(guest.view.hand, hand);
   assert.equal((await game.request(game.path, { player: guest })).data.seated, true);
+});
+
+test("host swaps survive a spectator substitution and cannot move live hands", async t => {
+  const worker = await localWorker();
+  t.after(() => worker.dispose());
+  await worker.start();
+  const game = harness(t, worker.origin);
+  const [host, a, b, c] = game.players;
+  await game.setup({ bidSeconds: 0, playSeconds: 0 });
+  await game.join(a);
+  await waitFor(() => host.view.seats[1]?.online && a.view.revision === host.view.revision);
+  assert.equal((await game.command(a, "swap", { target: 0, value: 1 })).status, 403);
+  for (const value of [0, -1, 4, 1.5, "1"]) {
+    assert.equal((await game.command(host, "swap", { target: 0, value })).status, 409);
+  }
+  await game.apply(host, "swap", { target: 0, value: 3 });
+  await game.join(b);
+  await game.join(c);
+  const guest = game.actor("Extra");
+  await game.join(guest);
+  await waitFor(() => host.view.spectators?.[0]?.online);
+  await game.apply(host, "swap", { target: 1, value: 2 });
+  await game.apply(host, "dealer", { value: host.view.seats[2].id });
+  await game.apply(host, "approve", { requestId: host.view.spectators[0].id, target: 1, replace: true });
+  assert.deepEqual(host.view.seatOrder, [3, 2, 1, 0]);
+  assert.equal(host.view.spectators[0].name, a.name);
+  await game.apply(host, "start");
+  assert.deepEqual(host.view.seats.map(p => p.name), [c.name, b.name, guest.name, host.name]);
+  assert.equal(host.view.turn, 2);
+  assert.equal(host.view.seatOrder, undefined);
+  assert.equal((await game.command(host, "swap", { target: 1, value: 2 })).status, 409);
+  await waitFor(() => a.view.spectating && a.view.revision === host.view.revision);
+  assert.deepEqual(a.view.hand, []);
+  assert.deepEqual(a.view.legal, []);
+  assert.equal(Object.hasOwn(a.view, "sharedHand"), false);
 });
 
 test("spectators see public cards, can view one consenting hand, and hosts can lock and manage the table", async t => {

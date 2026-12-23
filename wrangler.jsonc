@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "callbreak-app",
-  "main": "worker/index.ts",
+  "main": "worker/transition.ts",
   "compatibility_date": "2026-11-24",
   "vars": { "BOT_ROLLOUT": "strategy" },
   "workers_dev": true,
@@ -13,8 +13,8 @@
   },
   "durable_objects": {
     "bindings": [
-      { "name": "LEDGER", "class_name": "ClubLedger" },
-      { "name": "ROOM_CODES", "class_name": "RoomCodes" }
+      { "name": "LEDGER", "class_name": "RoomLedger" },
+      { "name": "ROOM_CODES", "class_name": "RoomDirectory" }
     ]
   },
   "migrations": [
@@ -32,13 +32,14 @@
     { "tag": "v12-session-ledger", "new_sqlite_classes": ["SessionLedger"] },
     { "tag": "v13-retire-match-ledger", "deleted_classes": ["MatchLedger"] },
     { "tag": "v14-club-ledger", "new_sqlite_classes": ["ClubLedger", "RoomCodes"] },
-    { "tag": "v15-retire-session-ledger", "deleted_classes": ["SessionLedger"] }
+    { "tag": "v15-retire-session-ledger", "deleted_classes": ["SessionLedger"] },
+    { "tag": "v16-room-ledger", "new_sqlite_classes": ["RoomLedger", "RoomDirectory"] }
   ],
   "previews": {
     "durable_objects": {
       "bindings": [
-        { "name": "LEDGER", "class_name": "ClubLedger" },
-        { "name": "ROOM_CODES", "class_name": "RoomCodes" }
+        { "name": "LEDGER", "class_name": "RoomLedger" },
+        { "name": "ROOM_CODES", "class_name": "RoomDirectory" }
       ]
     }
   },

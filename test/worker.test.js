@@ -253,6 +253,10 @@ test("inactivity alarms delete the ledger and a backup restores it with a fresh 
   const idle = newLedger();
   const edited = newLedger();
   const [idleView, firstView] = await Promise.all([setup(idle), setup(edited)]);
+  const { code } = await (await request(idle, "code")).json();
+  assert.match(code, /^\d{6}$/);
+  const openByCode = () => fetch(worker.origin + "/api/rooms/" + code);
+  assert.equal((await (await openByCode()).json()).id, idle.id);
   const [idleSocket, editedSocket] = await Promise.all([listen(idle), listen(edited)]);
   await wait(1800);
 
@@ -287,10 +291,13 @@ test("inactivity alarms delete the ledger and a backup restores it with a fresh 
   // Check the logical deadlines separately from the runtime's alarm delivery.
   await wait(Math.max(idleView.expiresAt, firstView.expiresAt) - Date.now() + 50);
   assert.ok([404, 410].includes((await request(idle, "snapshot")).status));
+  assert.equal((await openByCode()).status, 404);
   assert.equal((await request(edited, "snapshot")).status, 200);
 
   // Alarm closure proves physical cleanup happened without an editor being present.
   assert.deepEqual(await Promise.all([idleSocket.closed, editedSocket.closed]), [4004, 4004]);
+  assert.equal((await openByCode()).status, 404);
+  assert.equal((await request(idle, "code")).status, 404);
   assert.equal((await request(idle, "snapshot")).status, 404);
   assert.equal((await request(edited, "snapshot")).status, 404);
   assert.equal((await request(edited, "export", { editor: true })).status, 404);

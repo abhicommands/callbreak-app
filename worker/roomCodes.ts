@@ -3,13 +3,14 @@ import { randomIndex } from "../server/src/services/callbreakCards.js";
 
 // One private directory per deployment. Only the Worker can call these
 // methods. A code locates a public room and never carries a seat credential.
-export class RoomCodes extends DurableObject<unknown> {
+export class RoomDirectory extends DurableObject<unknown> {
   constructor(ctx: DurableObjectState, env: unknown) {
     super(ctx, env);
     ctx.storage.sql.exec(`
       CREATE TABLE IF NOT EXISTS invites (
         room TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE
       );
+      CREATE TABLE IF NOT EXISTS retired (code TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS attempts (
         visitor TEXT PRIMARY KEY, until INTEGER NOT NULL, count INTEGER NOT NULL
       );
@@ -38,7 +39,10 @@ export class RoomCodes extends DurableObject<unknown> {
     // replace another room or change an existing invitation.
     for (let tries = 0; tries < 32; tries++) {
       const code = String(100000 + randomIndex(900000));
-      if (sql.exec("INSERT OR IGNORE INTO invites VALUES (?, ?)", room, code).rowsWritten) return code;
+      const inserted = sql.exec(
+        "INSERT OR IGNORE INTO invites SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM retired WHERE code = ?)",
+        room, code, code);
+      if (inserted.rowsWritten) return code;
     }
     throw new Error("No available room code.");
   }
@@ -50,6 +54,12 @@ export class RoomCodes extends DurableObject<unknown> {
   }
 
   remove(room: string) {
-    this.ctx.storage.sql.exec("DELETE FROM invites WHERE room = ?", room);
+    // A bookmarked six-digit URL must not open another group's ledger.
+    // Keep only the retired number, with no room ID or player information.
+    const sql = this.ctx.storage.sql;
+    this.ctx.storage.transactionSync(() => {
+      sql.exec("INSERT OR IGNORE INTO retired SELECT code FROM invites WHERE room = ?", room);
+      sql.exec("DELETE FROM invites WHERE room = ?", room);
+    });
   }
 }
