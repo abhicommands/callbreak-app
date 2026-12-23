@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useSyncExternalStore } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import InstallApp from "./InstallApp.jsx";
 
 const key = "callbreak:appearance";
 const themes = ["light", "dark", "felt"];
@@ -41,8 +42,10 @@ export function ThemeSelect() {
 }
 
 export default function Appearance() {
+  const home = useLocation().pathname === "/";
   return <header className="app-bar">
     <Link to="/" aria-label="Callbreak home"><span aria-hidden="true">♠</span> Callbreak</Link>
+    {home && <InstallApp />}
     <ThemeSelect />
   </header>;
 }

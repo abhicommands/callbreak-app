@@ -1,3 +1,4 @@
+import { invitationPath } from "../invitations.js";
 import React, { useRef, useState } from "react";
 import Setup from "./Setup.jsx";
 import { useNavigate } from "react-router-dom";
@@ -81,11 +82,13 @@ export default function Home() {
     }
   }
 
-  function openLedger(event) {
+  async function openLedger(event) {
     event.preventDefault();
-    const match = openId.trim().toLowerCase().match(/(?:^|\/(ledger|group)\/)([a-f0-9]{32})\/?$/);
-    if (match) navigate("/" + (match[1] ?? "ledger") + "/" + match[2]);
-    else setErr("Enter a ledger link or series ID.");
+    setBusy(true);
+    setErr("");
+    try { navigate(await invitationPath(openId, "ledger")); }
+    catch (error) { setErr(error.message); }
+    finally { setBusy(false); }
   }
 
   return <Setup title="Callbreak Ledger" choices={["New", "Open", "Restore"]} value={panel}
@@ -113,9 +116,9 @@ export default function Home() {
       <button className="primary-action" disabled={busy}>{busy ? "Creating…" : "Create Ledger"}</button>
     </form>
     <form hidden={panel !== "Open"} onSubmit={openLedger}>
-      <label>Ledger link or ID<input required value={openId} placeholder="Paste your link" autoCapitalize="none"
+      <label>Room code or ledger link<input name="ledger-invite" required inputMode="numeric" value={openId} placeholder="Six-digit code or link" autoCapitalize="none"
         spellCheck="false" onChange={event => setOpenId(event.target.value)} /></label>
-      <button className="primary-action">Open Ledger</button>
+      <button className="primary-action" disabled={busy}>Open Ledger</button>
     </form>
     <form hidden={panel !== "Restore"} onSubmit={onRestore}>
       <p className="setup-hint">Restore scores, balances and history under a new link.</p>

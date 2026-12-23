@@ -37,7 +37,7 @@ function SourceForm({ start, error, clearError, busy, reset }) {
         <form key={String(ledger)} onSubmit={submit} onChange={clearError}>
           {ledger ? <>
             <label>Ledger link or code
-              <input required type="text" value={code} onChange={e => setCode(e.target.value)} placeholder="Paste link or 32-character code"
+              <input required type="text" value={code} onChange={e => setCode(e.target.value)} placeholder="Six-digit code or link"
                 spellCheck={false} autoCapitalize="none" autoComplete="off" disabled={!!busy} />
             </label>
             <p>Reads each game’s public history, including side games. In-person entries show scores only.</p>

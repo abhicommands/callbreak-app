@@ -47,14 +47,13 @@ function PlayingCard({ card, pending, playable, highlighted, selected, onSelect,
     suppressClick.current = false;
     const button = event.currentTarget;
     const area = table.current.getBoundingClientRect();
-    const hand = button.closest(".match-hand").getBoundingClientRect();
     const bounds = button.closest(".match-layout").getBoundingClientRect();
     const start = button.getBoundingClientRect();
     const transform = getComputedStyle(button).transform;
     const lift = transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
     drag.current = {
       x: event.clientX, y: event.clientY, id: event.pointerId, active: false,
-      landscape: hand.left >= area.right, area, start, bounds, lift,
+      area, start, bounds, lift,
     };
     button.setPointerCapture(event.pointerId);
   }
@@ -80,17 +79,19 @@ function PlayingCard({ card, pending, playable, highlighted, selected, onSelect,
     const current = drag.current;
     if (event.pointerId !== current?.id) return;
     drag.current = null;
-    const { x, y, landscape, area } = current;
+    const { x, y, area, bounds } = current;
     const dx = event.clientX - x, dy = event.clientY - y;
     const dragged = current.active || Math.hypot(dx, dy) >= 9;
-    if (!commit || dragged) suppressClick.current = true;
     const button = event.currentTarget;
+    // A rotation can move the hand underneath a captured finger. Never
+    // play a card against coordinates from the previous viewport.
+    const layout = button.closest(".match-layout")?.getBoundingClientRect();
+    if (layout?.width !== bounds.width || layout.height !== bounds.height) commit = false;
+    if (!commit || dragged) suppressClick.current = true;
     if (!commit || !dragged || !playable) return resetDrag(button);
     const dropped = event.clientX >= area.left && event.clientX <= area.right &&
       event.clientY >= area.top && event.clientY <= area.bottom;
-    const forward = landscape ? -dx : -dy;
-    const sideways = Math.abs(landscape ? dy : dx);
-    if (dropped || (forward >= 30 && forward > sideways)) {
+    if (dropped || (-dy >= 30 && -dy > Math.abs(dx))) {
       // Hold at the release point until the Worker confirms the play.
       onPlay(button.getBoundingClientRect());
     } else resetDrag(button);
@@ -239,8 +240,7 @@ function DealResults({ board, view, next, command, ready, serverOffset }) {
   </section>;
 }
 
-// Keep the keyed cards intact as gaps close. A card wrapping between rows
-// settles locally instead of crossing the whole hand under the next tap.
+// Close the gaps in the same row without animating across a rotation.
 function useHandMotion(cards) {
   const container = useRef(null);
   const previous = useRef(null);
@@ -261,8 +261,8 @@ function useHandMotion(cards) {
       if (!start || !card.animate) continue;
       const dx = start.x - position.x, dy = start.y - position.y;
       if (!dx && !dy) continue;
-      const from = Math.abs(dy) > 30 ? { translate: "0 10px", opacity: .5 } : { translate: dx + "px " + dy + "px" };
-      card.animate([from, { translate: "0 0" }], { duration: 175, easing: "cubic-bezier(.2,.7,.3,1)" });
+      card.animate([{ translate: dx + "px " + dy + "px" }, { translate: "0 0" }],
+        { duration: 175, easing: "cubic-bezier(.2,.7,.3,1)" });
     }
   }, [signature]);
   return container;
@@ -326,7 +326,7 @@ export default function MatchTable({ view, board, openMenu, ready, connected, co
         : `${seats[turn]?.name} to ${phase === "bidding" ? "bid" : "play"}`
     : revealing ? "Final trick" : phase === "side-result" ? "Side game complete" : phase === "between" ? "Deal complete" : "Game complete";
   const next = view.host && (
-    <button disabled={!ready || !seatsReady || Boolean(snapshot?.summary.pendingTie?.length) || view.sleeping}
+    <button disabled={!ready || (phase !== "finished" && !seatsReady) || Boolean(snapshot?.summary.pendingTie?.length) || view.sleeping}
       aria-label={phase === "finished" ? "Play again" : phase === "side-result" ? "Resume regular deal" : "Deal next round"}
       onClick={() => command(phase === "finished" ? "rematch" : "next")}>
       {phase === "finished" ? "Play again" : "Deal now"}

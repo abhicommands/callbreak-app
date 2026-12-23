@@ -1,9 +1,23 @@
-import React from "react";
-import { Link } from "react-router-dom";
+import React, { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { invitationPath } from "../invitations.js";
 import CardFace from "./online/CardFace.jsx";
 import "./landing.css";
 
 export default function Landing() {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function join(event) {
+    event.preventDefault();
+    const code = new FormData(event.currentTarget).get("code");
+    setBusy(true);
+    setError("");
+    try { navigate(await invitationPath(code)); }
+    catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
   return <main className="welcome">
     <section className="welcome-felt">
       <div className="fan" aria-hidden="true">
@@ -17,6 +31,12 @@ export default function Landing() {
       </div>
     </section>
     <nav className="welcome-options" aria-label="Ways to play">
+      <form className="quick-join" onSubmit={join}>
+        <input required name="code" aria-label="Room code" placeholder="6-digit room code"
+          inputMode="numeric" autoComplete="off" enterKeyHint="go" onChange={() => setError("")} />
+        <button disabled={busy}>{busy ? "Joining…" : "Join"}</button>
+      </form>
+      {error && <p role="alert">{error}</p>}
       <Link to="/play">
         <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="11" y="5" width="16" height="23" rx="3" />
           <path d="m7 23-4-15q-.5-2 2-3l9-2m5 8 4 5-4 5-4-5Z"/></svg>

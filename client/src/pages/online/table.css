@@ -209,7 +209,7 @@ body:has(.online-in-game[data-live]) .app-bar { display: none; }
   background: linear-gradient(#ffffff13,#ffffff03),var(--rail); border-color: #bfad7c;
   color: #ffe4aa; box-shadow: 0 2px #040e1a; text-shadow: none;
 }
-@container (max-height: 210px) {
+@container (max-height: 210px) and (max-aspect-ratio: 2/1) {
   .online-page .match-bids > div:has(:nth-child(7)) { gap: 3px; }
   .online-page .match-bids:has(:nth-child(7)) { width: min(47cqw,202px); }
   .online-page .match-bids:has(:nth-child(7)) button { font-size: 16px; min-height: clamp(28px,calc((100cqh - 98px) / 3),36px); }
@@ -285,6 +285,58 @@ body:has(.online-in-game[data-live]) .app-bar { display: none; }
   .online-in-game[data-live][data-expanded] .match-status { left: calc(94px + env(safe-area-inset-left)); }
 }
 
+/* Keep the felt above the bottom hand in short browser windows. The turn
+   prompt occupies the title's space without covering the controls. */
+@media (orientation: landscape) and (max-height: 400px) {
+  .online-in-game[data-live] .online-header h1 { display: none; }
+  .online-in-game[data-live]:not([data-expanded]) .scores-button { margin-left: auto; }
+  .online-in-game[data-live] .hand-access { flex: none; width: 44px; justify-content: center; }
+  .online-in-game[data-live] .hand-access span { display: none; }
+  .online-in-game[data-live]:not([data-expanded]) .match-status {
+    position: fixed; top: env(safe-area-inset-top); height: 44px;
+    left: calc(100px + env(safe-area-inset-left)); right: calc(230px + env(safe-area-inset-right));
+    flex-direction: column; justify-content: center; gap: 1px; pointer-events: none; font-size: 12px;
+  }
+  .online-in-game[data-live] .match-status > * { max-width: 100%; }
+  .online-in-game[data-live] .match-surface,
+  .online-in-game[data-live][data-expanded] .match-surface { padding-block: 6px; }
+}
+
+/* The height of the felt accounts for safe areas, browser bars and notices.
+   Use two rows of bids, then a single row when even two would cover a seat. */
+@container (min-aspect-ratio: 2/1) and (max-height: 235px) {
+  .match-bids { width: min(46cqw,268px); }
+  .match-bids > div { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; }
+  .online-page .match-bids button {
+    flex: 0 0 var(--bid-width,calc((100% - 10px) / 3));
+    min-height: clamp(34px,calc((100cqh - 98px) / 2),44px);
+  }
+  .match-bids > div:has(:nth-child(7)) { --bid-width: calc((100% - 20px) / 5); }
+}
+@container (min-aspect-ratio: 2/1) and (max-height: 168px) {
+  .match-seat-north, .match-seat-south { max-width: 47%; }
+  .match-seat-west, .match-seat-east {
+    flex-direction: column; min-width: min(14cqw,80px); max-width: 16cqw; padding: 3px 5px;
+    border-radius: 17px;
+  }
+  .match-seat:is(.match-seat-west,.match-seat-east):has(.turn-clock) { padding-right: 5px; }
+  .match-seat:is(.match-seat-west,.match-seat-east) .seat-info { display: block; max-width: 100%; text-align: center; }
+  .match-seat:is(.match-seat-west,.match-seat-east) .seat-name { justify-content: center; }
+  .match-seat:is(.match-seat-west,.match-seat-east) .seat-name + span { display: none; }
+  .match-seat:is(.match-seat-west,.match-seat-east) .react-toggle { left: 50%; translate: -50% 0; }
+  .match-bids { width: min(64cqw,440px); }
+  .match-bids > div { flex-wrap: nowrap; gap: 3px; }
+  .online-page .match-bids button {
+    flex: 1 1 0; min-width: 0; max-width: 54px; min-height: clamp(30px,calc(100cqh - 89px),44px);
+    border-radius: 9px; font-size: 17px;
+  }
+}
+@container (min-aspect-ratio: 2/1) and (max-height: 135px) {
+  .match-seat-north, .match-seat-south { padding-block: 1px; }
+  .match-seat:is(.match-seat-north,.match-seat-south) .seat-info { display: flex; align-items: center; }
+  .match-seat:is(.match-seat-north,.match-seat-south) .seat-name + span { display: none; }
+  .match-seat-north .seat-points,.match-seat-south .seat-points { padding-block: 0; }
+}
 
 .online-page .table-menu { color: var(--ink); }
 .table-menu h2 { margin-top: 14px; font: bold 1.35rem Georgia,serif; }
@@ -399,6 +451,10 @@ body:has(.online-in-game) .app-bar { display: none; }
   .online-page .react-toggle { width: 44px; height: 44px; left: -4px; top: -8px; }
   .match-seat:is(.match-seat-south,.match-seat-north) .react-toggle { left: -12px; }
   .react-toggle svg { width: 18px; height: 18px; }
+}
+@container (min-width: 591px) and (min-height: 169px) {
+  /* The badge sits over the avatar, clear of the bid and player label. */
+  .match-seat:is(.match-seat-west,.match-seat-east) .react-toggle svg { translate: -7px 1px; }
 }
 .online-page .reactions { width: min(260px,90vw); padding: 0; }
 .reactions > div { padding: 0 10px 10px; }

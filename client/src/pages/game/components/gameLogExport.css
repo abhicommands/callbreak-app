@@ -1,19 +1,3 @@
-.ledger-page .game-log[open] header { gap: 6px; }
-.ledger-page .game-log button.log-export {
-  margin-left: auto;
-  flex: none;
-  width: 68px;
-  gap: 4px;
-  font-size: .8rem;
-  font-weight: 700;
-}
-@media (max-height: 460px) and (orientation: landscape) {
-  .ledger-page dialog.game-log[open] nav { margin-right: 124px; }
-}
-@media (max-height: 460px) and (orientation: landscape) and (max-width: 550px) {
-  .ledger-page dialog.game-log[open] nav { grid-row: 2; justify-self: center; margin-right: 0; }
-}
-
 .game-log .bot-notes, .game-log .auto-award-note {
   grid-column: 1 / -1;
   margin-top: 12px;
@@ -60,23 +44,132 @@
 .log-actions { display: flex; gap: 8px; max-width: 560px; margin: 20px auto 12px; }
 .log-actions button { flex: 1; gap: 6px; }
 .log-actions button:first-child:not(:only-child) { background: var(--tint); color: var(--link); }
-.ledger-page .game-log button.log-replay { gap: 5px; font: 700 .86rem system-ui; padding-inline: 5px; margin-left: auto; }
-.ledger-page .game-log button.log-replay + button.log-export { margin-left: 0; }
-.ledger-page .game-log button.record-card {
-  display: grid; width: 100%; min-width: 38px; min-height: 56px;
-  background: #fffefb; color: var(--ink-suit); border: 1px solid #cdd1c6; border-radius: 6px;
-  font: bold 1.18rem/1.02 Georgia,serif;
+
+/* The dialog stays still. The card strip pans sideways, and expanded
+   notes use a single vertical scroll area under the toolbar. */
+body:has(.game-log[open]), .table-ledger:has(.game-log[open]) { overflow: hidden; }
+.ledger-page .game-log {
+  --name-width: clamp(78px, 22vw, 116px);
+  --tile: clamp(44px, 5.7vw, 58px);
+  --card-height: clamp(57px, 9dvh, 76px);
+  margin: auto; padding: 0; border: 0; border-radius: 20px;
+  width: min(96vw, 926px); max-width: none; max-height: calc(100dvh - 16px);
+  color: var(--ink); background: var(--surface); box-shadow: 0 20px 70px #03151b55;
+  overflow: hidden; overscroll-behavior: contain; text-align: left;
 }
-.ledger-page .game-log button.record-card[data-led] { background: #ffe8ad; }
-.ledger-page .game-log button.record-card[data-won] { border-color: #148046; }
-.ledger-page .game-log button.record-card:hover { box-shadow: inset 0 0 0 2px #bb842a; }
-@media (max-width: 540px), (max-height: 460px) {
-  .game-log header strong span { display: none; }
+.game-log[open] { display: flex; flex-direction: column; }
+.game-log::backdrop { background: #021510ce; }
+.log-toolbar { flex: none; padding: 8px 12px 4px; }
+.log-toolbar :is(header,nav), .game-log footer { display: flex; align-items: center; gap: 8px; }
+.log-toolbar header { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.log-toolbar header strong { margin-right: auto; font-size: 1rem; }
+.log-toolbar :is(nav,header) { justify-content: center; }
+.ledger-page .game-log .log-toolbar h3 { width: 102px; margin: 0; font: bold 1.2rem Georgia,serif; }
+.ledger-page .game-log button {
+  border: none; min-width: 44px; min-height: 44px; background: transparent; color: var(--link);
+  display: inline-flex; align-items: center; justify-content: center; font: 600 1.5rem/1 system-ui;
+  border-radius: 10px; padding: 0; gap: 4px;
 }
-@media (max-height: 460px) and (orientation: landscape) {
-  .ledger-page dialog.game-log[open] nav { margin-right: 212px; }
-  .ledger-page .game-log button.record-card { min-height: 45px; font-size: 1rem; }
+.ledger-page .game-log button:disabled { opacity: .32; }
+.ledger-page .game-log .log-toolbar :is(.log-export,.log-replay) {
+  font: 650 .82rem/1 system-ui; padding-inline: 9px; background: var(--tint);
 }
-@media (max-height: 460px) and (orientation: landscape) and (max-width: 600px) {
-  .ledger-page dialog.game-log[open] nav { grid-row: 2; justify-self: center; margin-right: 0; }
+.ledger-page .game-log .log-toolbar .log-replay { background: var(--action); color: white; }
+.log-content { overflow: auto; overscroll-behavior-y: contain; min-height: 0; padding: 0 10px 10px; }
+.log-scroll {
+  border-radius: 12px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin;
+  scroll-padding-left: var(--name-width); background: var(--tint);
+}
+.ledger-page .log-scroll table {
+  width: 100%; min-width: calc(var(--name-width) + 13 * var(--tile));
+  table-layout: fixed; border-spacing: 0; text-align: center;
+}
+.ledger-page .log-scroll thead { background: transparent; }
+.log-scroll th { padding: 8px 0; color: var(--muted); font-size: .78rem; }
+.log-scroll th:first-child {
+  background: var(--tint); z-index: 1; position: sticky; left: 0; padding-inline: 6px;
+  width: var(--name-width); box-shadow: 5px 0 7px -6px #001f23ad;
+}
+.log-player { display: grid; gap: 3px; min-width: 0; }
+.log-player-name { color: var(--ink); font-size: .83rem; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.log-count { font-size: .78rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.log-scroll td { position: relative; padding: 0 2px 6px; }
+.log-scroll td small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ledger-page .game-log .log-scroll button.record-card {
+  position: relative; display: flex; flex-direction: column; width: 100%; gap: 2px;
+  min-width: 0; height: var(--card-height); border: 1px solid #0c352522; border-radius: 7px;
+  color: var(--ink-suit); background: #fffefa; box-shadow: 0 1px 2px #05271821;
+  font: 750 clamp(1.1rem, 2.65dvh, 1.38rem)/1 system-ui,sans-serif;
+}
+.record-card svg { width: 1.04em; height: 1.04em; flex: none; }
+.ledger-page .game-log .log-scroll .record-card[data-won] {
+  border-color: #bd790a; background: #ffedb0; box-shadow: inset 0 0 0 2px #efb539;
+}
+.record-card[data-led]::after, .log-legend-led::before {
+  content: ""; width: 7px; height: 7px; border-radius: 50%; background: #097866;
+}
+.record-card[data-led]::after { position: absolute; top: 4px; left: 4px; }
+.game-log footer { justify-content: center; font-size: .8rem; font-weight: 650; min-height: 38px; }
+.game-log footer span { display: inline-flex; gap: 5px; align-items: center; }
+.log-legend-won::before { content: ""; width: 11px; height: 14px; background: #ffedb0; border: 2px solid #df9f19; border-radius: 3px; }
+.log-legend-led::before { outline: 2px solid #89d9ca; margin-inline: 3px; }
+.game-log footer .log-help { color: var(--muted); font-weight: 500; }
+.game-log footer button:first-child { margin-right: auto; }
+.game-log footer button:last-child { margin-left: auto; }
+.ledger-page .game-log .bot-notes { margin: 0; padding-block: 0; background: var(--tint); color: var(--ink); }
+.ledger-page .game-log .bot-notes p, .ledger-page .game-log .bot-notes small { color: var(--muted); }
+.ledger-page .game-log .bot-picker button { color: var(--link); background: var(--surface); }
+.ledger-page .game-log .bot-picker button[aria-pressed=true] { color: white; background: var(--action); }
+.ledger-page .game-log .bot-notes [data-suit] { padding: 1px 4px; background: #fffefa; border-radius: 4px; color: var(--ink-suit); }
+@media (max-width: 580px) {
+  .log-toolbar strong span, .game-log footer .log-help { display: none; }
+  .ledger-page .game-log { width: calc(100vw - 10px); max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 10px); }
+  .log-toolbar { padding: 5px 6px 3px 10px; }
+  .log-toolbar header { gap: 4px; padding-bottom: 4px; }
+  .log-content { padding: 0 6px 6px; }
+  .game-log footer { gap: 15px; }
+}
+@media (orientation: landscape) and (max-height: 570px) {
+  .ledger-page .game-log {
+    width: min(100vw, 926px); max-height: 100dvh; border-radius: 0;
+    --card-height: clamp(44px, calc((100dvh - 133px) / 4), 70px);
+    --name-width: clamp(83px,14vw,104px); --tile: 42px;
+    padding: env(safe-area-inset-top) max(env(safe-area-inset-right), 5px) env(safe-area-inset-bottom) max(env(safe-area-inset-left), 5px);
+  }
+  .log-toolbar { display: flex; gap: 5px; padding: 0; align-items: center; }
+  .log-toolbar header { flex: 1; padding: 0; border: 0; }
+  .log-toolbar strong span { display: none; }
+  .log-toolbar nav { order: -1; gap: 0; }
+  .ledger-page .game-log .log-toolbar h3 { width: 82px; font-size: 1.04rem; }
+  .ledger-page .game-log .log-toolbar :is(.log-export,.log-replay) { background: transparent; color: var(--link); padding-inline: 6px; }
+  .log-content { padding: 0; }
+  .log-scroll th { padding-block: 3px; }
+  .log-scroll td { padding-bottom: 3px; }
+  .ledger-page .game-log .log-scroll button.record-card { font-size: 1rem; gap: 0; }
+  .game-log footer { min-height: 28px; }
+  .game-log .auto-award-note { margin: 0; }
+  .game-log .auto-award-note :is(th,td) { padding: 4px; }
+}
+@media (max-height: 310px) and (orientation: landscape) {
+  .log-scroll td { padding-bottom: 1px; }
+  .log-scroll th { padding-block: 1px; }
+}
+@media (max-width: 500px) and (orientation: landscape) {
+  .log-toolbar header strong { display: none; }
+  .log-toolbar header { justify-content: flex-end; }
+}
+@media (max-height: 300px) and (orientation: landscape) and (min-width: 520px) {
+  .game-log .log-toolbar header { justify-content: flex-end; }
+  .log-toolbar header strong, .game-log footer .log-help { display: none; }
+  .game-log footer {
+    position: absolute; top: env(safe-area-inset-top); left: max(175px,calc(env(safe-area-inset-left) + 170px));
+    height: 44px; width: calc(100% - 382px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    gap: 6px; font-size: .71rem; white-space: nowrap;
+  }
+  .game-log footer:has(button) {
+    display: grid; grid-template-columns: 44px 1fr 44px; grid-template-rows: 1fr 1fr; gap: 0; justify-items: center;
+  }
+  .game-log footer button:first-child { grid-area: 1 / 1 / 3 / 2; }
+  .game-log footer button:last-child { grid-area: 1 / 3 / 3 / 4; }
+  .game-log footer:has(button) span { gap: 3px; }
 }

@@ -1,3 +1,5 @@
+import RoomCode from "../../RoomCode.jsx";
+import { invitationPath } from "../../invitations.js";
 import { readTableSettings } from "./readTableSettings.js";
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -58,12 +60,13 @@ export function OnlineHome() {
     }
   }
 
-  function join(event) {
+  async function join(event) {
     event.preventDefault();
-    const input = String(new FormData(event.currentTarget).get("invite")).trim();
-    const match = input.match(/(?:^|\/(play|group|ledger)\/)([a-f0-9]{32})\/?$/i);
-    if (match) navigate("/" + (match[1]?.toLowerCase() ?? "play") + "/" + match[2].toLowerCase());
-    else setError("Enter a table invite link or ID.");
+    setBusy(true);
+    setError("");
+    try { navigate(await invitationPath(new FormData(event.currentTarget).get("invite"))); }
+    catch (err) { setError(err.message); }
+    finally { setBusy(false); }
   }
 
   return <Setup title="Callbreak Online" choices={["Host", "Join"]} value={panel}
@@ -76,8 +79,8 @@ export function OnlineHome() {
       <p className="setup-hint">Invite friends or fill empty seats with bots in the lobby.</p>
     </form>
     <form hidden={panel !== "Join"} onSubmit={join}>
-      <label>Table invite link or ID<input name="invite" placeholder="Paste your invite" autoCapitalize="none" spellCheck={false} required /></label>
-      <button className="primary-action">Open table</button>
+      <label>Room code or invite link<input name="invite" inputMode="numeric" placeholder="Six-digit code or link" autoCapitalize="none" spellCheck={false} required /></label>
+      <button className="primary-action" disabled={busy}>Open table</button>
     </form>
     <p className="setup-foot">Playing with your usual group? <Link to="/ledger?open">Open your ledger</Link></p>
   </Setup>;
@@ -116,6 +119,7 @@ function Room({ tableId }) {
   const inGame = view?.round > 0 && (spectating || (seated && !view.seats[view.seat]?.left));
   const requests = view?.handRequests?.filter(entry => entry.status === "pending").length ?? 0;
   const watching = view?.spectators?.length ?? 0;
+  const rematch = view?.phase === "lobby" && view.hasLedger && !view.prepared;
   const sharing = view?.handRequests?.some(entry => entry.status === "approved");
   function openLedger(event) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return;
@@ -313,8 +317,8 @@ function Room({ tableId }) {
           </div>}
           {view.phase === "lobby" && view.host && (
             <section className="online-panel lobby-start">
-              <h2>{view.seats.filter((player) => player?.reserved).length} of 4 seats reserved</h2>
-              <code className="share-code" aria-label="Table code">{tableId}</code>
+              <h2>{rematch ? "Next game · " : ""}{view.seats.filter((player) => player?.reserved).length} of 4 seats reserved</h2>
+              <RoomCode id={tableId} />
               <div className="online-actions">
                 <CopyLinkButton url={inviteUrl} className="online-secondary">Copy invite link</CopyLinkButton>
                 <button disabled={!ready || !view.seats.every((player) => player && player.reserved !== false)}
@@ -330,6 +334,7 @@ function Room({ tableId }) {
                   hasBots ? "Bots count in the ledger. You can exclude them at settlement." : "Smart bots can take the remaining seats."}</span>
               </div>
               <RulesSummary settings={view.settings} />
+              {rematch && <Seating view={view} ready={ready} command={command} />}
               <details className="table-controls lobby-settings">
                 <summary>Timers &amp; payouts</summary>
                 <form onSubmit={(event) => {
@@ -343,7 +348,7 @@ function Room({ tableId }) {
             </section>
           )}
           {!seated && !spectating && (
-            <section className="online-panel">
+            <section className="online-panel join-room">
               <form className="online-actions" onSubmit={join}>
                 {watchingOnly ? <p>Choose a name to watch the table. No seat will be taken.</p>
                   : view.seats.every(player => player?.reserved) ? <p>Table full. Join as a spectator or return with your registered name.</p>
@@ -377,21 +382,10 @@ function Room({ tableId }) {
         {(seated || view?.host) ? (
           <details className="online-panel table-controls" open={view.phase === "ended" || undefined}>
             <summary>{inGame ? "Manage game" : "Table controls"}</summary>
-            {view.host && ["lobby", "finished"].includes(view.phase) && <label>First dealer
-              <select value={view.nextDealerId ?? ""} disabled={!ready}
-                onChange={event => command("dealer", { value: event.target.value })}>
-                <option value="" disabled>Automatic draw</option>
-                {view.seats.filter(Boolean).map(player => <option key={player.id} value={player.id}>{player.name}</option>)}
-              </select>
-            </label>}
-            {view.host && between && view.seats.every(p => p?.reserved) && <details>
-              <summary>Arrange seats</summary>
-              <SeatOrder players={view.nextOrder ? view.nextOrder.map(id => view.seats.find(p => p.id === id)) : view.seats}
-                disabled={!ready} onChange={players => command("order", { value: players.map(p => p.id) })} />
-            </details>}
+            {view.host && !rematch && between && <Seating view={view} ready={ready} command={command} />}
             {inGame && <>
               <RulesSummary settings={view.settings} />
-              <code className="share-code" aria-label="Table code">{tableId}</code>
+              <RoomCode id={tableId} />
               <CopyLinkButton url={inviteUrl} className="online-secondary">Copy invite link</CopyLinkButton>
             </>}
             <div className="online-actions">
@@ -411,6 +405,29 @@ function Room({ tableId }) {
         turn={live && !spectating && view.turn === view.seat && !view.pausedBy && !view.sleeping} />}
     </main>
   );
+}
+
+function Seating({ view, ready, command }) {
+  const players = view.nextOrder ? view.nextOrder.map(id => view.seats.find(p => p?.id === id)) : view.seats;
+  const full = players.every(p => p?.reserved);
+  const dealer = players.findIndex(p => p?.id && p.id === view.nextDealerId);
+  return <div className="table-seating">
+    {["lobby", "finished"].includes(view.phase) && <>
+      <label>First dealer
+        <select value={dealer < 0 ? "" : view.nextDealerId} disabled={!ready}
+          onChange={event => command("dealer", { value: event.target.value })}>
+          <option value="" disabled>Automatic draw</option>
+          {view.seats.filter(Boolean).map(player => <option key={player.id} value={player.id}>{player.name}</option>)}
+        </select>
+      </label>
+      {full && dealer >= 0 && (view.nextOrder || view.hasLedger) &&
+        <p className="online-muted">{players[(dealer + 1) % players.length].name} opens the bidding.</p>}
+    </>}
+    {full && <details className="lobby-settings">
+      <summary>Arrange seats</summary>
+      <SeatOrder players={players} disabled={!ready} onChange={order => command("order", { value: order.map(p => p.id) })} />
+    </details>}
+  </div>;
 }
 
 function TableMenu({ live, menu, ledgerLink, children }) {

@@ -210,5 +210,8 @@ test("older rules and score-only ledger entries are not graded as live card choi
   assert.equal(ledgerCode(" " + key.toUpperCase() + " "), key);
   assert.equal(ledgerCode("https://example.org/ledger/" + key + "?q=1#editor"), key);
   assert.equal(ledgerCode("/play/" + key), key);
+  assert.equal(ledgerCode(" 123 456 "), "123456");
+  assert.equal(ledgerCode("https://example.org/ledger/654321"), "654321");
+  assert.throws(() => ledgerCode("12345"));
   assert.throws(() => ledgerCode("https://example.org/api/ledger/" + key + "/history"));
 });

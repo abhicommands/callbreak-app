@@ -138,3 +138,16 @@ body:has(.game-replay[open]) { overflow: hidden; }
   @keyframes rp-play { from { opacity: .3; transform: translate(var(--dx),var(--dy)) scale(.7); } }
   .rp-hand { transition: background .2s, border-color .2s; }
 }
+@media (max-height: 320px) and (orientation: landscape) {
+  .rp-table { padding-block: 2px; gap: 3px; grid-template-rows: repeat(2,minmax(0,1fr)); }
+  .rp-hand { padding: 2px 4px; font-size: .71rem; }
+  .rp-name { margin-bottom: 2px; }
+  .rp-cards { grid-template-rows: repeat(2,clamp(23px,calc(25dvh - 41px),34px)); }
+  .rp-cards > span { font-size: clamp(10px,4dvh,13px); }
+  .rp-cards svg { margin-top: 0; }
+  .rp-hand > small { position: absolute; inset: auto 4px 2px; background: #062d2b; }
+  .rp-hand:has(> small) { position: relative; padding-bottom: 13px; }
+  .rp-hand:has(> small) .rp-cards { grid-template-rows: repeat(2,clamp(18px,calc(25dvh - 46px),29px)); }
+  .rp-hand:has(> small) .rp-cards > span { font-size: 9px; flex-direction: row; }
+  .rp-hand:has(> small) .rp-cards svg { width: .86em; }
+}

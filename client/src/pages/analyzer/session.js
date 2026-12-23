@@ -1,3 +1,4 @@
+import { resolveCode } from "../../invitations.js";
 import { ledgerCode, ledgerIndex, ledgerReader } from "./sources.js";
 
 export function createSession() {
@@ -37,7 +38,7 @@ export function createSession() {
       if (!signal.aborted) receive(await run({ input: { log, settings: { weights, minimumBid } }, show: true }));
       return;
     }
-    const key = ledgerCode(code);
+    const { id: key } = await resolveCode(ledgerCode(code), signal);
     const entries = await ledgerIndex(key, signal);
     const read = ledgerReader(key, signal);
     let ready = false;

@@ -1,3 +1,4 @@
+import RoomCode from "../../../RoomCode.jsx";
 import React, { useState } from "react";
 import CopyLinkButton from "../../../CopyLinkButton.jsx";
 import { ledgerPath, request } from "../../../api.js";
@@ -32,14 +33,14 @@ export default function LedgerAccess({ seriesId, editorKey }) {
 
   return (
     <Card>
-      <code className="share-code" aria-label="Table code">{seriesId}</code>
+      <RoomCode id={seriesId} />
       <div className="ledger-actions">
         <CopyLinkButton url={shareUrl} style={lightBtnStyle}>Copy ledger link</CopyLinkButton>
         {editorKey && (
           <button style={lightBtnStyle} disabled={busy} onClick={exportLedger}>Export Ledger</button>
         )}
       </div>
-      <p className="ledger-note">Share only with friends. Anyone with this link can sign in by name, including as the host.</p>
+      <p className="ledger-note">Share only with friends. Anyone with the code or link can sign in by name, including as the host.</p>
       {status && <p role="status">{status}</p>}
     </Card>
   );

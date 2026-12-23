@@ -79,7 +79,7 @@
   background: #96a7a5; border-color: #859592; box-shadow: 0 2px 0 #667677;
 }
 .match-cards .playing-card[aria-pressed=true] {
-  z-index: 3; transform: translateY(calc(var(--lift) - 7px));
+  z-index: 3; transform: translateY(calc(var(--lift) - var(--selection-lift,7px)));
   box-shadow: 0 0 0 3px #ffd471,0 5px 13px #0009;
 }
 .match-cards .playing-card[aria-busy=true] { transform: translateY(-15px); }
@@ -144,31 +144,36 @@
   }
 }
 
+/* In landscape use the width of the table for one row of full tap targets.
+   Size the face from both dimensions so browser bars only shorten the cards. */
 @media (orientation: landscape) and (max-height: 599px) {
-  .match-layout.match-live { grid-template-columns: minmax(0,1fr) 43%; grid-template-rows: minmax(0,1fr); }
-  .match-hand {
-    container: hand / size; min-height: 0;
-    padding: 0 4px 5px; box-shadow: inset 1px 0 #c997556e;
-  }
-  .match-hand-heading { margin-bottom: 7px; min-height: 24px; white-space: nowrap; }
-  .match-hand-heading h2,.match-hand-heading > span { font-size: 10px; }
+  .match-hand { padding: 0 6px 6px; }
+  .match-hand-heading { min-height: 19px; margin-bottom: 8px; gap: 16px; justify-content: center; }
+  .match-hand-heading h2 { font-size: 11px; margin: 0; }
   .match-cards {
-    --hand-size: clamp(44px,min(18.6cqw,calc((100cqh - 62px) / 4.26)),76px);
-    --lift: -6px; flex-wrap: wrap; width: 100%; gap: 7px 3px;
+    --hand-size: clamp(44px,16dvh,80px);
+    --lift: -8px;
+    --selection-lift: 4px;
+    gap: clamp(2px,.35vw,5px);
   }
   .match-cards .playing-card {
-    margin-left: 0; height: clamp(44px,calc((100cqh - 59px) / 3),calc(var(--hand-size) * 1.42));
+    flex: 1 1 0; max-width: var(--hand-size); height: clamp(46px,20dvh,104px);
+    border-radius: clamp(5px,1.7dvh,9px);
   }
-  .match-cards .card-rank:first-child { font-size: min(58cqw,36px); }
-  .match-cards .card-rank:first-child svg { width: min(51cqw,32px); }
-  @container hand (max-width: 240px) {
-    .match-cards { column-gap: 0; }
-    .match-cards .playing-card { margin-inline: min(0px,calc((20cqw - 44px) / 2)); }
-  }
-  @container hand (max-height: 215px) {
-    .match-hand-heading { margin: 0 0 4px; min-height: 20px; }
-    .match-cards { --lift: -4px; row-gap: 4px; }
-    .match-cards .card-rank:first-child { font-size: 22px; }
-    .match-cards .card-rank:first-child svg { width: 19px; }
+  .match-cards .card-rank:first-child { font-size: min(62cqw,8.8dvh,38px); }
+  .match-cards .card-rank:first-child svg { width: min(55cqw,7.5dvh,33px); margin-top: .07em; }
+  .felt-trick { width: min(43cqw,56cqh,240px); }
+  /* Stagger the four plays across a shallow felt. North and south still
+     enter from opposite edges, but their ranks can no longer overlap. */
+  @container (max-height: 195px) {
+    .felt-trick {
+      --face-width: clamp(25px,min(9cqw,22cqh),42px);
+      width: calc(var(--face-width) * 4.6);
+      height: clamp(calc(var(--face-width) * 1.42),calc(100cqh - 96px),calc(var(--face-width) * 2));
+    }
+    .trick-card .playing-card { --hand-size: var(--face-width); }
+    .trick-north { left: 37.5%; translate: -50% 0; }
+    .trick-south { left: 62.5%; translate: -50% 0; }
+    .trick-west, .trick-east { translate: 0 -50%; }
   }
 }

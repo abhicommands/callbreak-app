@@ -59,3 +59,89 @@
   .welcome-options a > span { transition: translate .2s; }
   .welcome-options a:hover > span { translate: 4px; }
 }
+
+.app-bar .install-link {
+  font: 650 .9rem system-ui; background: transparent; border: 0; color: var(--link);
+  margin-left: auto; padding-inline: 14px; cursor: pointer; min-height: 44px;
+}
+.install-help {
+  max-width: min(94vw,420px); max-height: 90dvh; padding: 22px;
+  color: var(--ink); background: var(--surface); border: 0; border-radius: 20px; overscroll-behavior: contain;
+}
+.install-help::backdrop { background: #041c1bd1; }
+.install-help img { border-radius: 14px; }
+.install-help h2 { margin: 10px 0; font: bold 1.55rem/1.14 Georgia,serif; }
+.install-help p { color: var(--muted); line-height: 1.5; font-size: .91rem; }
+.install-help b { color: var(--ink); }
+.quick-join { display: flex; gap: 7px; padding-top: 8px; }
+.quick-join input {
+  flex: 1; min-width: 0; width: 0; height: 46px; color: var(--ink); background: var(--tint);
+  border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; font: 650 1.12rem system-ui;
+  letter-spacing: .13em; font-variant-numeric: tabular-nums;
+}
+.quick-join input::placeholder { color: var(--muted); font: 500 .94rem system-ui; letter-spacing: 0; }
+.quick-join button,.install-help button {
+  min-height: 44px; padding: 0 20px; font: 650 1rem system-ui; cursor: pointer; border-radius: 12px;
+  background: var(--action); color: #fff; border: 0; touch-action: manipulation;
+}
+.install-help button { width: 100%; }
+.welcome-options [role=alert] { font-size: .82rem; color: var(--danger); padding-top: 6px; }
+.welcome-options a { min-width: 0; }
+.welcome-options { min-width: 0; }
+.welcome { margin-bottom: max(12px, env(safe-area-inset-bottom)); }
+@media (max-width: 380px) {
+  .app-bar { padding-inline: 9px; }
+  .app-bar a { font-size: 1.1rem; gap: 4px; }
+  .app-bar .install-link { padding-inline: 10px; }
+  .app-bar select { min-width: 0; max-width: 106px; }
+  .quick-join button { padding: 0 16px; }
+}
+@media (orientation: portrait) and (max-height: 760px) {
+  .welcome { margin-top: 10px; }
+  .welcome-felt { padding-block: 24px; }
+  .fan { height: 20svh; }
+  .fan .playing-card { width: 9svh; }
+  .welcome-options a { padding-block: 10px; }
+  .welcome-copy p { display: none; }
+  .welcome h1 { margin-bottom: 0; font-size: min(12vw,6.8svh); }
+  .welcome-options p { font-size: .79rem; }
+  .welcome-options h2 { margin-bottom: 3px; }
+}
+@media (orientation: portrait) and (max-height: 630px) {
+  .welcome-options a p { display: none; }
+  .welcome-options a { padding-block: 7px; }
+  .welcome-options svg { width: 38px; height: 38px; }
+  .welcome-options h2 { margin: 0; }
+  .welcome-felt { padding-block: 20px; }
+  .fan { height: 18svh; }
+  .fan .playing-card { width: 8svh; }
+  .suit-rule { display: none; }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .welcome {
+    width: min(960px, calc(100% - max(env(safe-area-inset-left),10px) - max(env(safe-area-inset-right),10px)));
+    margin-block: 6px max(6px,env(safe-area-inset-bottom)); grid-template-columns: minmax(0,.85fr) minmax(272px,1.15fr);
+    border-radius: 19px;
+  }
+  .welcome-felt { padding: 16px 8px; align-self: stretch; align-content: center; border-radius: 19px; }
+  .welcome-felt::before { inset: 7px; border-radius: 14px; }
+  .welcome-felt::after { inset: 11px; border-radius: 12px; }
+  .fan { height: min(53cqw,36dvh); }
+  .fan .playing-card { width: min(23cqw,16dvh); }
+  .welcome h1 { font-size: clamp(1.8rem,14cqw,3.25rem); margin-top: 4px; }
+  .welcome-copy p { display: none; }
+  .welcome-options { padding: 6px 14px; }
+  .welcome-options a { padding: clamp(4px,1.6dvh,11px) 0; gap: 10px; }
+  .welcome-options h2 { font-size: 1.12rem; margin: 0; }
+  .welcome-options p { font-size: .78rem; }
+  .welcome-options svg { width: 36px; height: 36px; padding: 6px; }
+  .quick-join { padding: 0 0 3px; }
+  .quick-join input { height: 44px; padding-inline: 9px; }
+  .quick-join button { padding-inline: 14px; }
+}
+@media (orientation: landscape) and (max-height: 360px) {
+  .welcome-options a p { display: none; }
+  .welcome-options a { min-height: 44px; padding-block: 2px; }
+  .welcome-options { padding-block: 5px; }
+  .app-bar { padding-block: 2px; }
+}

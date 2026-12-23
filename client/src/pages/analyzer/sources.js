@@ -1,16 +1,9 @@
+import { invitation } from "../../invitations.js";
 import { ledgerPath, request } from "../../api.js";
 import { gameLogExport } from "../game/components/gameLogExport.js";
 
 export function ledgerCode(input) {
-  const text = input.trim();
-  if (/^[a-f0-9]{32}$/i.test(text)) return text.toLowerCase();
-  try {
-    // Extract only the ID. The pasted origin, query and hash are never fetched.
-    const url = new URL(text, "https://local.invalid");
-    const match = url.pathname.match(/^\/(?:ledger|group|play)\/([a-f0-9]{32})\/?$/i);
-    if (match && /^https?:$/.test(url.protocol)) return match[1].toLowerCase();
-  } catch { /* Show the same error for malformed links and codes. */ }
-  throw new Error("Enter a ledger link or its 32-character code.");
+  return invitation(input).code;
 }
 
 export async function ledgerIndex(code, signal) {

@@ -4,6 +4,10 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 ## Integrated milestones
 
+- Six-digit public codes resolve to a live table or ledger. Code lookup is rate limited and never issues a seat credential. Production switches to `ClubLedger` and `RoomCodes` in v14.
+- Play again returns everyone to the lobby with the next dealer, seats and settings. The host can rearrange players and change settings before Start.
+- Both phone orientations keep the hand along the bottom. Home-screen installation, compact joining, sticky player names, four-color suits, lead and winner marks, and direct replay are available on phones. Local phone tests run in muted Brave with isolated profiles and muted WebKit. Both passed targeted checks for home, joining, four-seat reconnect and touch play, the bottom hand, ledger editing, log navigation and replay. Installation is simulated. Physical phones remain unverified.
+
 - **Play**, **History** and **Balances** share one ledger. During online play, the ledger opens over the connected table. A returning seat can resume and visitors can watch without taking a seat. History groups each scorecard with its payouts. **Replay game** reconstructs hands from completed online logs, including direct jumps from a card and playback across rounds.
 - Bots account for opponents who can catch up by making their calls. They protect a guaranteed call in early endgames and give projected payments 20% more weight. See [the strategy guide](BOT_STRATEGY.md).
 - The production reset switched to `SessionLedger` in `v12-session-ledger`. The original test lobby, ledger and history each changed from HTTP 200 to 404. The `v13-retire-match-ledger` migration deletes the old `MatchLedger` namespace.
@@ -23,7 +27,7 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 - Table and ledger joins reject active duplicate names and protect the original browser for one minute after disconnect detection. A ledger supports one in-person or online game at a time.
 - The live scorecard includes **Go to ledger**. Ledger links keep an active game in its tab. Players can send a reaction to their own seat or another player.
 - Regular scorecards use the opening bidding order and signed scores. The next game advances by one seat. High calls have separate caller-first scorecards and leave the regular rotation intact. Each recorded online game has an analytics JSON download.
-- Portrait play uses a single row of suit-colored ranks with raised playable cards. The table includes new practice portraits, card art and a separate landscape hand.
+- Play uses a single row of suit-colored ranks with raised playable cards. The table includes practice portraits and card art.
 - All new games in either mode share the same group link, identities, history, balances and receipts. On unlocked tables anyone with the link can claim a released or unprotected name, including the owner. Keep the link private. Hosts and editors can copy the invite or export a ledger without managing codes.
 - Scores, results and history use one notebook with player columns, score rows and totals. A high call has its own row and game log. The Worker advances 12 seconds after the final trick or the host can deal immediately. It waits for vacant seats or an empty table.
 - New ledgers use direct payout amounts (default USD 5/10/15) and retain the selected currency across modes. Payouts are in Balances. Legacy backups preserve their effective rates.
