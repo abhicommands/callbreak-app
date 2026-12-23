@@ -15,9 +15,13 @@ import {
   type Event, type Payload,
 } from "./protocol";
 import { OnlineTable, TABLE_KEY, TABLE_ROUTE } from "./onlineTable";
+import { RoomCodes } from "./roomCodes";
+
+export { RoomCodes };
 
 interface Env {
-  LEDGER: DurableObjectNamespace<SessionLedger>;
+  LEDGER: DurableObjectNamespace<ClubLedger>;
+  ROOM_CODES: DurableObjectNamespace<RoomCodes>;
   LEDGER_IDLE_SECONDS?: string;
   BOT_TEST_DELAY_MS?: string;
   BOT_ROLLOUT?: string;
@@ -36,6 +40,7 @@ const BACKUP_BYTES = 8 * 1024 * 1024;
 const IDLE_SECONDS = 7 * 24 * 60 * 60;
 const EXPIRY_KEY = "expiresAt";
 const EXPIRED_MESSAGE = "This ledger expired. Restore a backup from the home page to continue.";
+const directory = (env: Env) => env.ROOM_CODES.getByName("room-codes");
 
 function snapshot(game: Game, revision: number, expiresAt: number | null, table?: { phase: string; locked?: boolean }) {
   return { version: VERSION, revision, expiresAt, game: publicGame(game), summary: getSummary(game),
@@ -47,7 +52,7 @@ function parseGame(data: string): Game {
   return JSON.parse(data);
 }
 
-export class SessionLedger extends DurableObject<Env> {
+export class ClubLedger extends DurableObject<Env> {
   private table: OnlineTable = new OnlineTable(this.ctx, {
     practiceBots: () => this.env.BOT_ROLLOUT === "practice",
     testBotDelay: () => this.env.BOT_TEST_DELAY_MS === "100" ? 100 : undefined,
@@ -145,6 +150,26 @@ export class SessionLedger extends DurableObject<Env> {
     return this.ctx.storage.kv.get<number>(EXPIRY_KEY) ?? null;
   }
 
+  // Public invitations carry no player data. Recheck availability on every
+  // resolution so a delayed alarm cannot reopen an expired room.
+  invitationMode() {
+    const deadline = this.expiresAt();
+    if (deadline !== null && deadline <= Date.now()) return null;
+    const room = this.table.room;
+    if (room && room.phase !== "ended") return "play";
+    return this.findLedger() ? "ledger" : null;
+  }
+
+  issueInvitation(room: string, visitor: string) {
+    // Serialize the directory insert with expiry, including alarm wakeups
+    // where the object name may no longer be available on the context.
+    return this.ctx.blockConcurrencyWhile(async () => {
+      if (!this.invitationMode()) return { missing: true };
+      if (!this.ctx.storage.kv.get("invitationRoom")) this.ctx.storage.kv.put("invitationRoom", room);
+      return { code: await directory(this.env).issue(room, visitor) };
+    });
+  }
+
   private requireActive(expiresAt: number | null) {
     if (expiresAt !== null && expiresAt <= Date.now()) throw new HttpError(410, EXPIRED_MESSAGE);
   }
@@ -220,6 +245,8 @@ export class SessionLedger extends DurableObject<Env> {
       return;
     }
     const sockets = this.ctx.getWebSockets();
+    const expiredId = this.ctx.storage.kv.get<string>("invitationRoom") ?? this.ctx.id.name;
+    if (expiredId) await directory(this.env).remove(expiredId);
     await this.ctx.storage.deleteAll();
     for (const socket of sockets) {
       try {
@@ -635,6 +662,31 @@ export class SessionLedger extends DurableObject<Env> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const issue = url.pathname.match(/^\/api\/ledger\/([a-f0-9]{32})\/code$/);
+    const resolve = url.pathname.match(/^\/api\/rooms\/([0-9]{6})$/);
+    if (issue || resolve) {
+      if (request.method !== "GET") return json({ error: "Use GET to open a room." }, 405);
+      const origin = request.headers.get("origin");
+      if (origin && origin !== url.origin) return json({ error: "Use the ledger origin." }, 403);
+      try {
+        const visitor = await digest(request.headers.get("CF-Connecting-IP") ?? "local");
+        const codes = directory(env);
+        const limited = () => json({ error: "Too many code attempts. Try again in a few minutes or use the invite link." }, 429);
+        const missing = () => json({ error: "Room not found. Check the six digits or ask for a fresh invitation." }, 404);
+        if (issue) {
+          const issued = await env.LEDGER.getByName(issue[1]).issueInvitation(issue[1], visitor);
+          if (issued.missing) return missing();
+          return issued.code ? json({ code: issued.code }) : limited();
+        }
+        const entry = await codes.resolve(resolve![1], visitor);
+        if (entry.limited) return limited();
+        if (!entry.room) return missing();
+        const mode = await env.LEDGER.getByName(entry.room).invitationMode();
+        return mode ? json({ id: entry.room, mode }) : missing();
+      } catch (error) {
+        return failure(error);
+      }
+    }
     const match = url.pathname.match(ROUTE) ?? url.pathname.match(TABLE_ROUTE);
     if (!match) return json({ error: "API route not found." }, 404);
     const origin = request.headers.get("origin");

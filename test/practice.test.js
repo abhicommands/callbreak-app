@@ -176,7 +176,13 @@ test("smart bot games post balances and log their decisions @extended",
     const [nextDealer, nextBidder] = host.view.scores.game.roundInfo[5].bidderOrder;
     const priorHistory = await request(ledger + "/history", phone);
     const nextDisplayNumber = Math.max(...priorHistory.games.map(game => game.displayNumber)) + 1;
+    const beforeRematch = host.view.seats.map(p => p.id);
     await advance("rematch");
+    assert.equal(host.view.phase, "lobby");
+    assert.deepEqual(host.view.seats.map(p => p.id), beforeRematch);
+    assert.equal(host.view.nextDealerId, nextDealer);
+    assert.deepEqual(host.view.hand, []);
+    await act("start");
     assert.equal(host.view.seats[host.view.regularDealer].id, nextDealer);
     assert.equal(host.view.scores.game.roundInfo[1].bidderOrder[0], nextBidder);
     assert.equal(host.view.scores.game.practice, false);

@@ -58,6 +58,7 @@ type Active = Common & {
   deal: Deal | null; nextPlayer: number;
   seriesId?: string; gameIndex?: number;
   prepared?: boolean;
+  rematchLobby?: boolean;
   hostAway?: number;
   emptySince?: number;
   sleeping?: boolean;
@@ -122,7 +123,7 @@ function startingSeats(room: Active, previous: Identity[]) {
   const seated = occupied(room);
   if (room.nextOrder) return room.nextOrder.map(id => seated.find(p => p.id === id)!);
   if (!room.hasLedger) return shuffled(seated) as Player[];
-  if (room.prepared || room.phase === "finished") return seated;
+  if (room.prepared || room.rematchLobby) return seated;
   // A fresh lobby can refill in any order. Keep returning players in their
   // previous seats and fill only the vacancies in arrival order.
   const newcomers = seated.filter(p => !previous.some(old => old.id === p.id));
@@ -1108,6 +1109,22 @@ export class OnlineTable {
       const resumeRegular = action === "next" && room.phase === "side-result";
       assert(room.phase === available[action] || resumeRegular, 409, "You cannot start a deal right now.");
       assert(revealUntil(room.deal) <= at, 409, "The final trick is still being shown.");
+      if (action === "rematch") {
+        assert(!this.ledger.pendingTie(), 409, "Settle the first-place tie before playing again.");
+        // Keep the finished game in history until Start. Everyone returns
+        // to the same lobby, including bots and spectators. No fresh deal,
+        // duplicate posting or clock while the host edits the next game.
+        room.phase = "lobby";
+        room.rematchLobby = true;
+        room.round = 0;
+        room.deal = null;
+        room.turnVersion = turnVersion(room) + 1;
+        delete room.reactions;
+        delete room.notices;
+        delete room.watches;
+        delete room.nextDealAt;
+        return { room, ledgerChanged: true };
+      }
       assert(seatsReserved(room), 409, "Reserve all four seats first.");
       if (action === "next") {
         this.nextDeal(room, at);
@@ -1116,6 +1133,7 @@ export class OnlineTable {
       const prior = this.ledger.roster();
       const previous = prior.players.slice(0, 4);
       const players = startingSeats(room, previous);
+      delete room.rematchLobby;
       const hasBots = players.some(player => player.bot);
       const practice = hasBots && this.ledger.practiceBots();
       const dealerId = room.nextDealerId ?? prior.nextDealerId;
@@ -1133,10 +1151,10 @@ export class OnlineTable {
           players: players.map(identity), dealerId: players[room.dealer].id, practice, settings: room.settings,
         }, at);
         delete room.prepared;
-      } else if (action === "start" && room.hasLedger) {
+      } else if (room.hasLedger) {
         this.ledger.write(id, "group-next", { mode: "online", settings: room.settings, practice,
           players: players.map(identity), dealerId: players[room.dealer].id }, at);
-      } else if (action === "start") {
+      } else {
         players.forEach((player, index) => { player.id = String(index + 1); });
         room.nextPlayer = 5;
         const settings = room.settings ?? tableSettings();
@@ -1155,11 +1173,6 @@ export class OnlineTable {
           this.ctx.storage.kv.put("memberTokens", { [ownerId]: room.host });
         }
         room.hasLedger = true;
-      } else {
-        this.ledger.write(id, "next-online-game", {
-          players: players.map(identity), practice,
-          startDealerIndex: room.dealer,
-        }, at);
       }
       delete room.watches;
       this.startDeal(room);

@@ -330,6 +330,36 @@ for (const finalBids of [[3, 2, 2, 2], [1, 1, 1, 1]]) {
     assert.deepEqual(history.data.ledger.game.roundData, host.view.scores.game.roundData);
     assert.deepEqual(history.data.logs.map(log => log.round), [1, 2, 3, 4, 5]);
     assert.deepEqual(history.data.logs.filter(log => log.tricks.length).map(log => log.round), [5]);
+    if (host.view.scores.summary.pendingTie.length) await game.apply(host, "settle", { value: { splitTie: true } });
+    const saved = host.view;
+    const [dealer, opener] = saved.scores.game.roundInfo[5].bidderOrder;
+    await game.apply(host, "rematch");
+    assert.equal(host.view.phase, "lobby");
+    assert.deepEqual(host.view.hand, []);
+    assert.deepEqual(host.view.seats.map(p => p.id), saved.seats.map(p => p.id));
+    assert.deepEqual(host.view.settings, saved.settings);
+    assert.equal(host.view.nextDealerId, dealer);
+    assert.equal((await game.request(game.ledger + "/history")).data.games.length, 1);
+    await game.apply(host, "settings", { value: { ...saved.settings, weights: [10, 20, 30], cardCounter: true } });
+    const openingSeat = saved.seats.findIndex(p => p.id === opener);
+    if (finalTotal === 4) {
+      // Moving registered guests through the spectator list clears nextOrder.
+      // The earlier ledger roster must not undo those moves at Start.
+      const [a, b] = saved.seats.map((_, i) => i).filter(i => i !== saved.seat && saved.seats[i].id !== dealer);
+      await game.apply(host, "spectate", { target: a });
+      await game.apply(host, "approve", { target: b, replace: true, requestId: host.view.requests[0].id });
+      await game.apply(host, "approve", { target: a, requestId: host.view.requests[0].id });
+      assert.equal(host.view.seats[a].id, saved.seats[b].id);
+      assert.equal(host.view.seats[b].id, saved.seats[a].id);
+    }
+    const readySeats = host.view.seats.map(p => p.id);
+    await game.apply(host, "start");
+    assert.equal(host.view.gameIndex, 2);
+    assert.deepEqual(host.view.seats.map(p => p.id), readySeats);
+    assert.equal(host.view.seats[host.view.turn].id, readySeats[openingSeat]);
+    assert.deepEqual(host.view.scores.game.settlementConfig.weights, [10, 20, 30]);
+    assert.deepEqual(host.view.playedCards, []);
+    assert.deepEqual((await game.request(game.ledger + "/history/1")).data.logs, history.data.logs);
     for (const log of history.data.logs.slice(0, 4)) {
       assert.equal(log.autoAward, true);
       assert.deepEqual(log.tricks, []);
@@ -623,6 +653,8 @@ test("four authenticated players keep prior bids, recover seats, substitute, and
   const completed = (await game.request(`${game.ledger}/snapshot`)).data;
   assert.equal(completed.game.settlementSkipped, true);
   await game.apply(recoveredHost, "rematch");
+  assert.equal(recoveredHost.view.phase, "lobby");
+  await game.apply(recoveredHost, "start");
   assert.equal(recoveredHost.view.gameIndex, 2);
   const [nextDealer, nextBidder] = completed.game.roundInfo[5].bidderOrder;
   assert.equal(recoveredHost.view.seats[recoveredHost.view.regularDealer].id, nextDealer);
