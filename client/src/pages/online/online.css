@@ -80,6 +80,7 @@
   border: 1px solid var(--online-line);
   border-radius: 10px;
 }
+.table-settings:not(:has([name="cardCounter"]:checked)) .counter-hint { display: none; }
 .table-settings legend { font-weight: 730; padding: 0 4px; }
 .setting-presets { display: flex; flex-wrap: wrap; gap: 6px; }
 .online-page .setting-presets button { color: var(--online-ink); background: #f2f5fa; border-color: #d3ddeb; }

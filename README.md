@@ -44,7 +44,7 @@ Phone tests use bundled headless Chromium and WebKit with one worker. The harnes
 
 ### One-time production reset
 
-Production switches to a fresh `DealRoom` namespace in `v22-deal-rooms`. The former `TableRoom` namespace stays unbound until the production switch is verified. Keep `RoomDirectory` and its `room-codes` object across resets. The directory keeps all issued numbers, including those of expired rooms. Change `SETUP_SCOPE` with the room namespace to clear transient rate limits and setup receipts. Keep historical migration tags in place. The separate `--env preview` Worker continues using its isolated `Ledger` and `RoomCodes` namespaces.
+Production uses the fresh `DealRoom` namespace from `v22-deal-rooms`. After the verified switch, `v23-retire-table-room` deletes `TableRoom` with its old games, ledgers and sessions. Keep `RoomDirectory` and its `room-codes` object across resets. The directory keeps all issued numbers, including those of expired rooms. Change `SETUP_SCOPE` with the room namespace to clear transient rate limits and setup receipts. Keep historical migration tags in place. The separate `--env preview` Worker continues using its isolated `Ledger` and `RoomCodes` namespaces.
 
 ## One link for the group
 

@@ -63,6 +63,7 @@ export function SettingsFields({ settings = {}, online = true, currencyLocked = 
           <label>Seconds to play<input name="playSeconds" type="number" inputMode="numeric"
             value={playSeconds} onChange={(event) => setPlay(event.target.value)} required min={0} max={120} /></label>
         </div>
+        <p className="online-muted">Use 0 for an untimed turn. On timeout, the table makes a legal move.</p>
         <div className="setting-fields">
           <input type="hidden" name="showBacks" value={String(settings.showBacks ?? true)} />
           <label className="setup-check" style={{ display: "flex", alignItems: "center", minHeight: 44, gap: 8 }}>
@@ -71,7 +72,7 @@ export function SettingsFields({ settings = {}, online = true, currencyLocked = 
             Card counter
           </label>
         </div>
-        <p className="online-muted">Use 0 for an untimed turn. On timeout, the table makes a legal move.</p>
+        <p className="online-muted counter-hint">Tap the numbered cards beside Scores to see what’s left in each suit.</p>
       </fieldset>}
       <PayoutFields settings={settings} currencyLocked={currencyLocked} />
     </>

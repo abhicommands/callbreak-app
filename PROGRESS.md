@@ -5,7 +5,7 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 ## Integrated milestones
 
 - The optional card counter opens beside Scores as a small floating notebook. Bids, the felt and the hand stay in place. It counts face-up cards through the final reveal and resets each deal. Players and spectators use the same count. The Worker rejects obsolete hand requests.
-- The v22 reset switches rooms to `DealRoom`. A local upgrade invalidated both old invitations, the lobby, host and ledger editor sessions, snapshot and history. The directory retained the issued numbers and discarded the setup receipts.
+- The v22 production switch to `DealRoom` changed both old invitations, the lobby, host and ledger editor sessions, snapshot and history from 200 to 404. The v23 migration deletes `TableRoom`. The local upgrade kept only issued numbers from the old directory state. Muted Android Chromium and iPhone WebKit checks covered the floating counter, unchanged table geometry, live updates, spectators, the final reveal and the next deal.
 
 - The v20 production switch changed both invitation lookups, the host seat, lobby, ledger editor, snapshot and history from 200 to 404. The v21 migration retires only `GameRoom`. The local dependency audit is clean after patching the Miniflare and ESLint dependencies.
 
