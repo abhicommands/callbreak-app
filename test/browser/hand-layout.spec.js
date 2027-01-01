@@ -16,6 +16,7 @@ test("a phone shows 13 recognizable cards in one row, keeps play open for the le
     await expect(page).toHaveURL(/\/ledger\/\d{6}$/);
     const ledgerUrl = page.url();
     await page.getByRole("button", { name: "Play online", exact: true }).tap();
+    await expect(page.getByRole("link", { name: "Online Callbreak", exact: true })).toHaveCount(0);
     await page.getByText("Timers & payouts", { exact: true }).tap();
     await expect(page.getByLabel(/Minimum total bid/)).toHaveCount(0);
     await expect(page.getByText("My settings", { exact: true })).toHaveCount(0);
@@ -23,6 +24,16 @@ test("a phone shows 13 recognizable cards in one row, keeps play open for the le
     await page.getByRole("button", { name: "Save settings" }).tap();
     await page.getByRole("button", { name: "Fill with bots" }).tap();
     await page.getByText("Manage table", { exact: true }).tap();
+    const dealer = page.getByLabel("First dealer");
+    await dealer.selectOption({ index: 2 });
+    await expect(dealer).not.toHaveValue("");
+    await dealer.selectOption({ label: "Automatic draw" });
+    await expect(dealer).toHaveValue("");
+    const seats = page.getByRole("list", { name: "Seating order" }).locator("li");
+    const before = await seats.allTextContents();
+    await page.getByRole("button", { name: "Shuffle seats" }).tap();
+    await expect.poll(() => seats.allTextContents()).not.toEqual(before);
+    await expect(dealer).toHaveValue("");
     await page.getByRole("button", { name: "Start game" }).tap();
     await expect(page.getByRole("button", { name: "Table controls" })).toBeVisible();
 
@@ -52,7 +63,7 @@ test("a phone shows 13 recognizable cards in one row, keeps play open for the le
 
     // Rotate the same live hand into both ordinary landscape and a short,
     // browser-chrome-height viewport. Cards remain a single row at the bottom.
-    for (const size of [{ width: 568, height: 260 }, { width: 844, height: 390 }]) {
+    for (const size of [{ width: 568, height: 260 }, { width: 844, height: 390 }, { width: 932, height: 430 }]) {
       await page.setViewportSize(size);
       // The visual viewport resize can reach the table a frame after rotation.
       await expect.poll(() => page.locator(".online-in-game[data-live]")
@@ -69,6 +80,11 @@ test("a phone shows 13 recognizable cards in one row, keeps play open for the le
       expect(Math.max(...boxes.map(box => box.right))).toBeLessThanOrEqual(surface.x + surface.width + 1);
       expect(Math.min(...boxes.map(box => box.top))).toBeGreaterThan(surface.y + surface.height * .55);
       expect(Math.max(...boxes.map(box => box.bottom))).toBeLessThanOrEqual(surface.y + surface.height + 1);
+      expect(surface.y).toBeLessThanOrEqual(1);
+      expect(Math.min(...boxes.map(box => box.width))).toBeGreaterThanOrEqual(size.width < 667 ? 40 : 44);
+      expect(Math.max(...boxes.map(box => box.height))).toBeLessThanOrEqual(Math.max(44, size.height * .16));
+      expect((await page.locator(".card-felt").boundingBox()).height).toBeGreaterThan(size.height * .68);
+      await expect(page.locator(".online-header h1")).toHaveCount(0);
     }
     await page.setViewportSize({ width: 390, height: 730 });
 

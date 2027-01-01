@@ -147,21 +147,33 @@
 /* In landscape use the width of the table for one row of full tap targets.
    Size the face from both dimensions so browser bars only shorten the cards. */
 @media (orientation: landscape) and (max-height: 599px) {
-  .match-hand { padding: 0 6px 6px; }
+  .match-hand { padding: 9px 6px 5px; }
   .match-hand-heading { min-height: 19px; margin-bottom: 8px; gap: 16px; justify-content: center; }
   .match-hand-heading h2 { font-size: 11px; margin: 0; }
+  @media (min-width: 480px) {
+    .match-hand-heading:not(:has(.show-plays)) {
+      position: absolute; left: 12px; bottom: calc(100% + 8px); margin: 0; width: 25%;
+      flex-direction: column; align-items: flex-start; gap: 2px; min-height: 0; pointer-events: none;
+    }
+    .match-hand-heading > span { font-size: clamp(10px,2.7dvh,12px); letter-spacing: 0; }
+  }
   .match-cards {
-    --hand-size: clamp(44px,16dvh,80px);
-    --lift: -8px;
-    --selection-lift: 4px;
+    --hand-size: clamp(44px,14.5dvh,74px);
+    --lift: -6px;
+    --selection-lift: 3px;
     gap: clamp(2px,.35vw,5px);
   }
+  @media (max-width: 600px) {
+    /* Reserve 40px per tap target at 568px, including all three suit gaps. */
+    .match-hand { padding-inline: 4px; }
+    .match-cards { gap: 2px; }
+  }
   .match-cards .playing-card {
-    flex: 1 1 0; max-width: var(--hand-size); height: clamp(46px,20dvh,104px);
+    flex: 1 1 0; max-width: var(--hand-size); height: clamp(44px,15.5dvh,76px);
     border-radius: clamp(5px,1.7dvh,9px);
   }
-  .match-cards .card-rank:first-child { font-size: min(62cqw,8.8dvh,38px); }
-  .match-cards .card-rank:first-child svg { width: min(55cqw,7.5dvh,33px); margin-top: .07em; }
+  .match-cards .card-rank:first-child { font-size: min(58cqw,clamp(20px,7dvh,34px)); }
+  .match-cards .card-rank:first-child svg { width: min(52cqw,clamp(17px,6dvh,29px)); margin-top: .065em; }
   .felt-trick { width: min(43cqw,56cqh,240px); }
   /* Stagger the four plays across a shallow felt. North and south still
      enter from opposite edges, but their ranks can no longer overlap. */

@@ -7,15 +7,15 @@ import { SettingsFields } from "../../online/TableSettings.jsx";
 import { readTableSettings } from "../../online/readTableSettings.js";
 import { seatKey, tablePath } from "../../online/useTable.js";
 
-function NextGame({ game, ownerId, busy, start, nextPlayerId }) {
+function NextGame({ game, ownerId, busy, start, nextPlayerId, existingTable }) {
   const disclosure = useRef(null);
-  const [mode, setMode] = useState(game.mode === "online" ? "online" : "manual");
+  const [mode, setMode] = useState(game.mode === "online" && !existingTable ? "online" : "manual");
   const members = [...game.players, ...game.inactivePlayers];
   const humans = members.filter((player) => !player.bot);
   const candidates = mode === "online" ? members : humans;
   const [seats, setSeats] = useState(() => {
     const bench = game.inactivePlayers.filter((player) => !player.bot);
-    return game.players.map((player) => player.bot ? bench.shift()?.id ?? player.id : player.id);
+    return game.players.map((player) => player.bot ? bench.shift()?.id ?? (mode === "manual" ? "" : player.id) : player.id);
   });
   const [dealer, setDealer] = useState(() => {
     const next = nextDealerIdFor(game);
@@ -49,15 +49,16 @@ function NextGame({ game, ownerId, busy, start, nextPlayerId }) {
   const names = new Map(candidates.map(({ id, name }) => [id, name]));
   return <>
     <div className="play-actions">
-      <button className="ledger-primary" onClick={() => choose("manual")}>Play in person</button>
-      <button onClick={() => choose("online")}>Play online</button>
+      {existingTable || <button onClick={() => choose("online")}>Play online</button>}
+      <button className={existingTable ? undefined : "ledger-primary"} onClick={() => choose("manual")}>Play in person</button>
     </div>
-    <details className="ledger-options next-game" ref={disclosure}>
-      <summary>Start a new game</summary>
+    <details className="ledger-options next-game" data-manual-only={existingTable ? true : undefined} ref={disclosure}>
+      <summary>{existingTable ? "In-person setup" : "Start a new game"}</summary>
       <form onSubmit={submit}>
-        <fieldset><legend>Play mode</legend>{["online", "manual"].map((value) =>
+        {existingTable ? <p className="ledger-note">Starting in person closes the online table. Scores, game logs and balances stay here.</p> :
+          <fieldset><legend>Play mode</legend>{["online", "manual"].map((value) =>
           <label key={value}><input name="mode" type="radio" checked={mode === value} onChange={() => changeMode(value)} />
-            {value === "online" ? "Online" : "In person"}</label>)}</fieldset>
+            {value === "online" ? "Online" : "In person"}</label>)}</fieldset>}
         <fieldset><legend>Seating order</legend>
           {seats.map((id, i) => <div key={i}>
             <label>Seat {i + 1}<select name={"seat" + i} value={id} onChange={(event) => {
@@ -87,21 +88,40 @@ function NextGame({ game, ownerId, busy, start, nextPlayerId }) {
   </>;
 }
 
-function TableEntry({ id, locked, lobby }) {
+export function TableEntry({ id, locked, phase, settled, onReturn }) {
   const [access, setAccess] = useState(null);
   const [notice, setNotice] = useState("");
   const [returning, setReturning] = useState(false);
   const navigate = useNavigate();
   const path = tablePath(id);
   const token = localStorage.getItem(seatKey(id));
+  const lobby = phase === "lobby";
+  const finished = phase === "finished" && settled;
+  const embeddedReturn = Boolean(onReturn && !finished);
   useEffect(() => {
-    if (!token) return;
+    if (!token || embeddedReturn) return;
     const controller = new AbortController();
     request(path, { token, signal: controller.signal }).then(setAccess).catch(() => {
       if (!controller.signal.aborted) setAccess({});
     });
     return () => controller.abort();
-  }, [path, token]);
+  }, [path, token, lobby, locked, finished, embeddedReturn]);
+
+  async function prepareRematch() {
+    setReturning(true);
+    setNotice("");
+    try {
+      // The online host and ledger owner can be different people. Use
+      // the host's seat and the same rematch command as the results page.
+      const current = await request(path, { token });
+      if (current.phase === "finished") await request(path + "/command", {
+        token, key: crypto.randomUUID(), body: { revision: current.revision, action: "rematch" },
+      });
+      if (onReturn) onReturn();
+      else navigate(roomPath("play", id));
+    } catch (err) { setNotice(err.message); }
+    finally { setReturning(false); }
+  }
 
   async function resume() {
     setReturning(true);
@@ -117,8 +137,15 @@ function TableEntry({ id, locked, lobby }) {
     finally { setReturning(false); }
   }
 
+  if (embeddedReturn) {
+    return <button className="ledger-primary" onClick={onReturn}>{lobby ? "Open lobby" : "Return to game"}</button>;
+  }
   if (token && !access) return <p role="status">Checking your seat…</p>;
-  if (access?.seated) return <Link className="ledger-primary" to={roomPath("play", id)}>Return to game</Link>;
+  if (finished) return access?.host && access.seated ? <>
+    <button className="ledger-primary" disabled={returning} onClick={prepareRematch}>Play online</button>
+    {notice && <p role="alert">{notice}</p>}
+  </> : null;
+  if (access?.seated) return <Link className="ledger-primary" to={roomPath("play", id)}>{lobby ? "Open lobby" : "Return to game"}</Link>;
   if (access?.away) return <><button className="ledger-primary" disabled={returning} onClick={resume}>Return to game</button>
     {notice && <p role="alert">{notice}</p>}</>;
   if (locked || access?.blocked) return <p className="ledger-note">{locked
@@ -137,7 +164,10 @@ export default function PlayActions({ snapshot, editorKey, hostId, busy, command
   const finished = game.closedAt || game.settlementApplied || game.settlementSkipped || tableEnded;
   const online = game.mode === "online";
   const id = game.seriesId;
-  const canStart = editorKey && !summary.pendingTie?.length && (!onlineTable || tableEnded || tablePhase === "finished");
+  const table = onlineTable && !tableEnded && <TableEntry key={String(tableLocked) + tablePhase}
+    id={id} locked={tableLocked} phase={tablePhase} settled={finished} onReturn={onReturn} />;
+  const canStart = editorKey && !summary.pendingTie?.length &&
+    (!table || tablePhase === "finished" || snapshot.rematchLobby);
 
   async function start(action, payload) {
     setNotice("");
@@ -161,10 +191,7 @@ export default function PlayActions({ snapshot, editorKey, hostId, busy, command
     {online && !onlineTable && !finished && editorKey && !summary.pendingTie?.length &&
       <p className="ledger-note">This backup contains recorded scores and completed deals. Private hands stay on the original table.
         To play here, <a href="#balances" onClick={onBalances}>end the current game under Balances</a> and choose a new game.</p>}
-    {onlineTable && !tableEnded && <div className="play-actions">
-      {onReturn ? <button className="ledger-primary" onClick={onReturn}>Return to game</button>
-        : <TableEntry key={String(tableLocked) + tablePhase} id={id} locked={tableLocked} lobby={tablePhase === "lobby"} />}
-    </div>}
+    {table && !(canStart && finished) && <div className="play-actions">{table}</div>}
     {finished && <div className="play-actions">
       <button onClick={onHistory}>View game results</button>
     </div>}
@@ -180,7 +207,7 @@ export default function PlayActions({ snapshot, editorKey, hostId, busy, command
         Play online
       </button>}
     </div>}
-    {canStart && finished && <NextGame game={game} ownerId={hostId} nextPlayerId={nextPlayerId}
+    {canStart && finished && <NextGame game={game} ownerId={hostId} nextPlayerId={nextPlayerId} existingTable={table}
       busy={busy} start={start} />}
     {notice && <p role="alert">{notice}</p>}
   </div>;

@@ -22,6 +22,13 @@
 .seat-tools > strong { align-self: center; }
 .seat-tools select { width: 100%; min-width: 0; height: 44px; text-overflow: ellipsis; }
 .online-page .seat-tools button, .online-page .seat-actions button { padding-inline: 10px; font-size: .86rem; }
+.seat-tools .shuffle-seats { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.seat-tools .shuffle-seats:disabled { opacity: .55; }
+@container (max-width: 440px) {
+  .seat-tools:has(.shuffle-seats) { display: grid; grid-template-columns: 1.2fr 1fr; gap: 8px; }
+  .seat-tools:has(.shuffle-seats) label { grid-column: 1/-1; }
+  .online-page .seat-tools .shuffle-seats { padding-inline: 4px; }
+}
 .table-people .seat-board { position: relative; display: grid; align-items: start; gap: 8px; }
 .seat-board ol { display: grid; list-style: none; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 0; padding: 0; }
 .seat-board li, .seat-board .watch-person {

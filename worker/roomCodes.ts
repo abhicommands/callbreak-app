@@ -2,6 +2,9 @@ import { DurableObject } from "cloudflare:workers";
 import { randomIndex } from "../server/src/services/callbreakCards.js";
 
 const WINDOW_MS = 300_000;
+// Change with the room namespace. A pre-reset setup retry must never
+// recreate an old invitation, even within the five-minute retry window.
+export const SETUP_SCOPE = "v20-table-rooms";
 
 // Keep this object's namespace and name across resets. Only the numbers
 // are permanent. No room data, private credentials or aliases live here.
@@ -28,6 +31,10 @@ export class RoomDirectory extends DurableObject<{ LEDGER_IDLE_SECONDS?: string 
         );
         CREATE INDEX IF NOT EXISTS setup_expiry ON recent_setups (until);
       `);
+      if (ctx.storage.kv.get("setupScope") !== SETUP_SCOPE) {
+        sql.exec("DELETE FROM recent_setups; DELETE FROM attempts");
+        ctx.storage.kv.put("setupScope", SETUP_SCOPE);
+      }
     });
   }
 

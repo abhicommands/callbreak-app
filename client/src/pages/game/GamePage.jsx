@@ -18,7 +18,7 @@ import TieSettlement from "./components/TieSettlement.jsx";
 import LedgerControls from "./components/LedgerControls.jsx";
 import { seatKey, tablePath } from "../online/useTable.js";
 import PlayerClaim from "./components/PlayerClaim.jsx";
-import PlayActions from "./components/PlayActions.jsx";
+import PlayActions, { TableEntry } from "./components/PlayActions.jsx";
 import "./ledger.css";
 
 function sectionFromLink() {
@@ -105,7 +105,8 @@ export default function GamePage({ seriesId, onReturn }) {
       setSection(sectionFromLink());
       setSelection(deal ? { id: gameId, round: Number(deal[1]) } : null);
     }
-    followLink();
+    // An incoming game must not close the history or replay being read.
+    if (window.location.hash) followLink();
     window.addEventListener("hashchange", followLink);
     return () => window.removeEventListener("hashchange", followLink);
   }, [gameId, onReturn]);
@@ -194,6 +195,12 @@ export default function GamePage({ seriesId, onReturn }) {
         ))}
       </nav>
       <ErrorBanner message={error || actionError} />
+      {!onReturn && section !== "Play" && snapshot.onlineTable &&
+        !["finished", "ended", "lobby"].includes(snapshot.tablePhase) &&
+        <div className="ledger-live-entry">
+          <strong role="status">Game in progress</strong>
+          <TableEntry key={String(snapshot.tableLocked)} id={seriesId} phase={snapshot.tablePhase} locked={snapshot.tableLocked} />
+        </div>}
       {section === "History" && <GameHistory game={game} revision={revision}
         current={online && (onReturn || game.hasGameLog) ? gameId : null} />}
       <div hidden={section !== "Play"}>

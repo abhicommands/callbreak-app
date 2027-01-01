@@ -101,10 +101,18 @@ export function TablePeople({ view, ready, command }) {
       {canDeal ? <label>First dealer
         <select value={dealer < 0 ? "" : view.nextDealerId} disabled={!ready}
           onChange={event => command("dealer", { value: event.target.value })}>
-          <option value="" disabled>Automatic draw</option>
+          <option value="">Automatic draw</option>
           {order.map(i => players[i] && <option key={players[i].id} value={players[i].id}>{players[i].name}</option>)}
         </select>
       </label> : <strong>Players</strong>}
+      {view.phase === "lobby" && <button className="online-secondary shuffle-seats" disabled={!ready || !full}
+        onClick={() => { setSelection(null); command("shuffle"); }}>
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2"
+          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2c2 0 3.6-1.6 5-3.6M14 9.6C15.4 7.6 17 6 18 6h3m-3-3 3 3-3 3" />
+        </svg>
+        Shuffle seats
+      </button>}
       <button className="online-secondary" disabled={!ready || (!view.locked && !full)}
         onClick={toggleLock}>{view.locked ? "Unlock table" : "Lock table"}</button>
     </div>

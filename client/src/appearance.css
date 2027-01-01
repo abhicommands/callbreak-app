@@ -191,7 +191,7 @@ body { background: var(--bg); color: var(--ink); }
   .setup form:has([name="invite"]),.setup form:has(input[name="ledger-invite"]) { grid-template-columns: 1fr auto; align-items: end; }
   .setup .setup-foot { margin: 8px 0 0; }
   .table-room:not(.online-in-game) { padding-top: 0; }
-  .table-room:not(.online-in-game) > h1 { font-size: 1.32rem; margin: 0 0 8px; }
+  .table-room:not(.online-in-game) .online-header h1 { font-size: 1.32rem; margin: 0; }
   .table-room:not(.online-in-game) .online-roster { margin-block: 8px; }
   .table-room:not(.online-in-game) .online-roster > ol li { padding: 7px 8px; }
   .table-room:not(.online-in-game) .lobby-start { padding: 12px; }
@@ -220,5 +220,5 @@ body { background: var(--bg); color: var(--ink); }
   .lobby-start .room-invite .share-code { font-size: 1.25rem; }
   .table-room:not(.online-in-game) .lobby-start:has(details[open]) { grid-column: 1/-1; }
   .table-room:not(.online-in-game) .online-roster:not(:has(+ .join-room, + .lobby-start)) { grid-column: 1/-1; }
-  .table-room:not(.online-in-game) > h1 { margin-bottom: 0; font-size: 1.1rem; }
+  .table-room:not(.online-in-game) .online-header h1 { margin-bottom: 0; font-size: 1.1rem; }
 }

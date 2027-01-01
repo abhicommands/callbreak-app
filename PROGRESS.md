@@ -4,6 +4,10 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 ## Integrated milestones
 
+- Live controls share the felt with the top player and landscape uses a shorter single row of cards. Hosts can shuffle the four reserved seats, select a dealer or restore Automatic draw.
+- Finished games retain the scorecard and roster after reconnect. Play online and Play again use the same lobby. Opening it keeps game logs readable. Starting in person disbands the idle table. Muted Chromium and WebKit phone checks covered table rotation, game logs, setup and mode changes.
+- The v20 reset switches rooms to `TableRoom`. A local upgrade from v19 rejected both old codes, the host and editor sessions, ledger and history. Issued numbers survived and a retried creation received a fresh number.
+
 - The v18 production switch returned 404 for both old invitations, the host and editor sessions, the ledger, history and direct numeric reads. The v19 migration deletes only `RoomLedger`. Keep `RoomDirectory` and its `room-codes` object intact on future resets. The new flow passed the focused Worker checks and muted Chromium and WebKit phone profiles.
 
 - The six-digit number is the room ID for setup, restores, URLs, sockets, Analyzer and browser sessions. The Worker assigns numbers atomically. The v18 switch creates fresh `GameRoom` storage while the existing `RoomDirectory` retains issued numbers as integers. Local migration verified both active and expired codes remain reserved and the old mappings are gone.

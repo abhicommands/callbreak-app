@@ -19,6 +19,7 @@ import { tableStandings } from "../../../../server/src/services/tableStandings.j
 import Setup from "../Setup.jsx";
 import CopyLinkButton from "../../CopyLinkButton.jsx";
 import TieSettlement from "../game/components/TieSettlement.jsx";
+import Scorecard from "../game/components/Scorecard.jsx";
 import { RulesSummary, SettingsFields } from "./TableSettings.jsx";
 import { seatKey, tablePath, useTable } from "./useTable.js";
 import "./online.css";
@@ -111,7 +112,7 @@ function Room({ tableId }) {
   const inGame = view?.round > 0 && (spectating || (seated && !view.seats[view.seat]?.left));
   const requests = view?.handRequests?.filter(entry => entry.status === "pending").length ?? 0;
   const watching = view?.spectators?.length ?? 0;
-  const rematch = view?.phase === "lobby" && view.hasLedger && !view.prepared;
+  const rematch = view?.phase === "lobby" && view.scores?.rematchLobby;
   const sharing = view?.handRequests?.some(entry => entry.status === "approved");
   function openLedger(event) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return;
@@ -124,7 +125,8 @@ function Room({ tableId }) {
     else navigate({ search: location.search, hash: "" }, { replace: true });
   }
   const ledgerLink = view?.hasLedger && <Link to={roomPath("ledger", tableId)}
-    onClick={inGame ? openLedger : undefined}>Open ledger</Link>;
+    onClick={inGame || ((seated || spectating) && view.phase === "lobby") ? openLedger : undefined}>Open ledger</Link>;
+  const results = inGame && view.phase === "finished" && !view.scores?.summary.pendingTie?.length;
   const [released, setReleased] = useState(0);
   const revealUntil = view?.revealUntil;
   const revealing = between && revealUntil > view?.now && released !== revealUntil;
@@ -268,7 +270,7 @@ function Room({ tableId }) {
   return (
     <main ref={roomRef} onPointerDownCapture={unlockAudio} onClickCapture={unlockAudio} onKeyDownCapture={unlockAudio} data-live={live || undefined} data-expanded={fullscreen || undefined} className={`online-page table-room${inGame ? " online-in-game" : ""}`}>
       <header className="online-header">
-        {!inGame && <Link to="/play">Online Callbreak</Link>}
+        {!inGame && <h1>{view?.name || "Callbreak table"}</h1>}
         {inGame && <button ref={touchButtonRef} className="table-icon menu-toggle" aria-label="Table controls" title="Settings and table controls" aria-haspopup="dialog"
           onClick={openMenu}>
           <svg viewBox="0 0 24 24" aria-hidden="true" strokeLinejoin="round">
@@ -285,10 +287,10 @@ function Room({ tableId }) {
               </svg>
               <span>{requests ? "Hand request" : "Sharing"}</span>
             </button>
-          : <h1>{view.name}</h1>)}
+          : !live && <h1>{view.name}</h1>)}
         {live && board && <Leaderboard view={view} board={board} tableId={tableId} onLedger={openLedger} />}
         {live && view.playedCards && <CardCounter played={view.playedCards} />}
-        {live && !revealing && view.host && <button ref={touchButtonRef} className="table-icon" disabled={!ready}
+        {live && !revealing && view.host && <button ref={touchButtonRef} className="table-icon pause-game" disabled={!ready}
           aria-label={view.sleeping ? "Resume table" : view.pausedBy ? "Resume game" : "Pause game"}
           onClick={() => command(view.sleeping || view.pausedBy ? "resume" : "pause")}>
           <svg viewBox="0 0 24 24" aria-hidden="true">{view.pausedBy || view.sleeping ?
@@ -299,9 +301,8 @@ function Room({ tableId }) {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d={fullscreen ?
             "M3 8h5V3M16 3v5h5M3 16h5v5M16 21v-5h5" : "M3 9V3h6M15 3h6v6M3 15v6h6M15 21h6v-6"} /></svg>
         </button>}
-        {!live && ledgerLink}
+        {!live && !results && ledgerLink}
       </header>
-      {!inGame && <h1>{view?.name || "Callbreak table"}</h1>}
       {(!view && !error) && <p role="status">Connecting to the table…</p>}
       {!live && view && !connected && view.phase !== "ended" && <p role="status">Reconnecting to the table…</p>}
       {(error || actionError) && <p role="alert" className="online-error">{error || actionError}</p>}
@@ -314,6 +315,10 @@ function Room({ tableId }) {
       )}
       {view?.seats && (
         <>
+          {rematch && !view.host && (seated || spectating) && <section className="waiting-results" aria-label="Game results">
+            <p className="online-muted" role="status">The host is setting up the next game.</p>
+            <Scorecard game={view.scores.game} summary={view.scores.summary} />
+          </section>}
           {!inGame && <section className="online-panel online-roster" aria-label="Players">
             {managingLobby && controls}
             <ol>
@@ -332,7 +337,7 @@ function Room({ tableId }) {
           </section>}
           {inGame && <MatchTable key={`${view.gameIndex}:${view.seat}:${spectating}`} view={view} openMenu={openMenu} ready={ready} connected={connected}
             command={command} serverOffset={serverOffset} revealing={revealing}
-            board={board} {...preferences.settings} />}
+            board={board} resultLedger={results ? ledgerLink : null} {...preferences.settings} />}
           {spectating && inGame && !live && <div className="spectator-results">
             <span>Spectating</span>
             <PlayedCards view={view} />
@@ -403,6 +408,7 @@ function Room({ tableId }) {
         {!managingLobby && !(inGame && view?.host) && controls}
       </TableMenu>
       {view?.hasLedger && location.hash === "#ledger" && <TableLedger tableId={tableId} onReturn={closeLedger}
+        phase={view.phase} gameIndex={view.gameIndex}
         turn={live && !spectating && view.turn === view.seat && !view.pausedBy && !view.sleeping} />}
     </main>
   );

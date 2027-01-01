@@ -111,7 +111,16 @@ test("one ledger keeps manual and online games, identities, history, and balance
       actor.token = await page.evaluate((key) => localStorage.getItem(key), `callbreak:table:seat:${id}`);
     }
     const owner = actors[0].page;
+    const reader = actors[1].page;
+    const reading = reader.getByRole("dialog", { name: "Table ledger" });
+    await reader.getByRole("link", { name: "Open ledger" }).tap();
+    await expect(reading.getByRole("button", { name: "Back to lobby" })).toBeVisible();
+    await reader.getByLabel("Past game").selectOption("1");
     await owner.getByRole("button", { name: "Start game" }).tap();
+    await expect(reading.getByRole("button", { name: "Back to game" })).toBeVisible();
+    await expect(reading.getByText(/^(Game started|Your turn)$/)).toBeVisible();
+    await expect(reader.getByLabel("Past game")).toHaveValue("1");
+    await reading.getByRole("button", { name: "Back to game" }).tap();
     for (const { page } of actors) await expect(page.getByRole("region", { name: "Your hand" }).getByText("13 cards")).toBeVisible();
     await waitFor(() => actors.every(({ view }) => view?.phase === "bidding"));
     const { seats, dealer } = actors[0].view;
@@ -125,6 +134,7 @@ test("one ledger keeps manual and online games, identities, history, and balance
     await owner.getByRole("link", { name: "Open ledger" }).first().tap();
     const tableLedger = owner.getByRole("dialog", { name: "Table ledger" });
     await expect(tableLedger).toBeVisible();
+    await expect(tableLedger.getByRole("button", { name: "Back to results" })).toBeVisible();
     await expect(tableLedger.getByRole("button", { name: "History", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(owner.context().pages()).toHaveLength(pageCount);
     for (const [gameId, number, round] of [["2", 2, 5], ["2-1", 3, 1]]) {
@@ -204,10 +214,33 @@ test("one ledger keeps manual and online games, identities, history, and balance
         manual.summary.payouts[id] + side.payouts[id] + regular.ledger.summary.regularPayouts[id]);
     }
 
+    // The host can prepare a rematch without starting a new game or
+    // interrupting someone reading the finished game's history.
+    await reader.getByRole("link", { name: "Open ledger" }).first().tap();
+    await expect(reading.getByRole("button", { name: "Back to results" })).toBeVisible();
+    await reading.getByRole("button", { name: "Play", exact: true }).tap();
+    await expect(reading.getByRole("button", { name: /Play online|Play in person|Return to game/ })).toHaveCount(0);
+    await reading.getByRole("button", { name: "History", exact: true }).tap();
+    await tableLedger.getByRole("button", { name: "Play", exact: true }).tap();
+    await expect(tableLedger.getByRole("button", { name: "Play in person", exact: true })).toBeVisible();
+    await tableLedger.getByRole("button", { name: "Play online", exact: true }).tap();
+    await expect(owner.getByRole("button", { name: "Start game" })).toBeEnabled();
+    await expect(owner.getByText("Timers & payouts", { exact: true })).toBeVisible();
+    await expect(owner.getByText("Manage table", { exact: true })).toBeVisible();
+    await expect(reading.getByRole("button", { name: "Back to lobby" })).toBeVisible();
+    await expect(reading.getByLabel("Past game")).toHaveValue("2");
+    const waiting = actors[2].page.getByRole("region", { name: "Game results" });
+    await expect(waiting.getByRole("status")).toHaveText("The host is setting up the next game.");
+    await expect(waiting.getByRole("table", { name: "Scorecard" }).locator("tbody tr")).toHaveCount(5);
+    expect((await read("history")).games).toHaveLength(3);
+    await owner.getByRole("link", { name: "Open ledger" }).tap();
     await tableLedger.getByRole("button", { name: "Play", exact: true }).tap();
     await tableLedger.getByRole("button", { name: "Play in person", exact: true }).tap();
     await tableLedger.getByRole("button", { name: "Create in-person game" }).tap();
     await expect(owner.getByText("Game 4", { exact: true }).first()).toBeVisible();
+    await expect(reader).toHaveURL(ledgerUrl);
+    await expect(reader.getByRole("link", { name: "Spectate game", exact: true })).toBeVisible();
+    expect((await fetch(worker.origin + "/api/table/" + id)).status).toBe(404);
     const resumed = await read("snapshot");
     expect(resumed.game.players).toEqual(manual.game.players);
     expect(resumed.game.roundInfo[1].dealerId).toBe(online.game.roundInfo[5].bidderOrder[0]);

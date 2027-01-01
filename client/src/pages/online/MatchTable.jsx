@@ -224,7 +224,7 @@ function DealCountdown({ deadline, serverOffset }) {
   return <span className="deal-countdown" role="timer">{seconds ? "Next deal in " + seconds + "s" : "Dealing…"}</span>;
 }
 
-function DealResults({ board, view, next, command, ready, serverOffset }) {
+function DealResults({ board, view, next, command, ready, serverOffset, resultLedger }) {
   const finished = view.phase === "finished";
   const tie = finished ? view.scores?.summary.pendingTie ?? [] : [];
   return <section className="match-results" aria-label={finished ? "Game results" : view.side ? "Side game results" : "Deal results"}>
@@ -232,6 +232,7 @@ function DealResults({ board, view, next, command, ready, serverOffset }) {
     {tie.length > 0 ? <TieSettlement players={tie} ready={ready} previews={view.scores.summary.tiePreviews} roster={view.scores.summary.players}
       onSettle={view.host ? (value) => command("settle", { value }) : undefined} /> :
       <div className="match-advance">
+        {finished && resultLedger}
         {!view.side && view.scores?.game.roundData[view.round]?.status === "AUTO_AWARDED" &&
           <span className="deal-countdown">Total 9 · Each bid + 0.1</span>}
         {view.nextDealAt && <DealCountdown deadline={view.nextDealAt} serverOffset={serverOffset} />}
@@ -268,7 +269,7 @@ function useHandMotion(cards) {
   return container;
 }
 
-export default function MatchTable({ view, board, openMenu, ready, connected, command, serverOffset, revealing, confirmPlay, effects, music }) {
+export default function MatchTable({ view, board, openMenu, ready, connected, command, serverOffset, revealing, confirmPlay, effects, music, resultLedger }) {
   useTableAudio(view, effects, music);
   const [pending, setPending] = useState(null);
   const launch = useRef(null);
@@ -326,7 +327,8 @@ export default function MatchTable({ view, board, openMenu, ready, connected, co
         : `${seats[turn]?.name} to ${phase === "bidding" ? "bid" : "play"}`
     : revealing ? "Final trick" : phase === "side-result" ? "Side game complete" : phase === "between" ? "Deal complete" : "Game complete";
   const next = view.host && (
-    <button disabled={!ready || (phase !== "finished" && !seatsReady) || Boolean(snapshot?.summary.pendingTie?.length) || view.sleeping}
+    <button className={phase === "finished" ? "online-secondary" : undefined}
+      disabled={!ready || (phase !== "finished" && (!seatsReady || view.sleeping)) || Boolean(snapshot?.summary.pendingTie?.length)}
       aria-label={phase === "finished" ? "Play again" : phase === "side-result" ? "Resume regular deal" : "Deal next round"}
       onClick={() => command(phase === "finished" ? "rematch" : "next")}>
       {phase === "finished" ? "Play again" : "Deal now"}
@@ -408,7 +410,7 @@ export default function MatchTable({ view, board, openMenu, ready, connected, co
         )}
       </div>}
       {!active && !revealing && <DealResults board={board} view={view} next={next}
-        command={command} ready={ready} serverOffset={offset} />}
+        command={command} ready={ready} serverOffset={offset} resultLedger={resultLedger} />}
     </>
   );
 }

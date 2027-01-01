@@ -26,7 +26,8 @@ function Record({ record }) {
 function HistoryBrowser({ path, revision, current }) {
   const [entries, setEntries] = useState(null);
   const [before, setBefore] = useState();
-  const [choice, setChoice] = useState("");
+  // Keep this game open if the host starts another while the log is on screen.
+  const [choice, setChoice] = useState(current ?? "");
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const latest = entries?.find((game) => game.gameId === current)

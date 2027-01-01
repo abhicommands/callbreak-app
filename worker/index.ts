@@ -15,12 +15,12 @@ import {
   type Event, type Payload,
 } from "./protocol";
 import { OnlineTable, TABLE_KEY, TABLE_ROUTE } from "./onlineTable";
-import { RoomDirectory } from "./roomCodes";
+import { RoomDirectory, SETUP_SCOPE } from "./roomCodes";
 
 export { RoomDirectory };
 
 interface Env {
-  LEDGER: DurableObjectNamespace<GameRoom>;
+  LEDGER: DurableObjectNamespace<TableRoom>;
   ROOM_CODES: DurableObjectNamespace<RoomDirectory>;
   LEDGER_IDLE_SECONDS?: string;
   BOT_TEST_DELAY_MS?: string;
@@ -41,12 +41,11 @@ const IDLE_SECONDS = 7 * 24 * 60 * 60;
 const EXPIRY_KEY = "expiresAt";
 const EXPIRED_MESSAGE = "This ledger expired. Restore a backup from the home page to continue.";
 const directory = (env: Env) => env.ROOM_CODES.getByName("room-codes");
-// Change with the room namespace so a pre-reset setup retry cannot recreate an old number.
-const SETUP_SCOPE = "v18-numeric-rooms";
 
-function snapshot(game: Game, revision: number, expiresAt: number | null, table?: { phase: string; locked?: boolean }) {
+function snapshot(game: Game, revision: number, expiresAt: number | null, table?: { phase: string; locked?: boolean; rematchLobby?: boolean }) {
   return { version: VERSION, revision, expiresAt, game: publicGame(game), summary: getSummary(game),
     ...(table && { onlineTable: true, tablePhase: table.phase, tableLocked: Boolean(table.locked) }),
+    ...(table?.rematchLobby && { rematchLobby: true }),
     ...(table?.phase === "ended" && { tableEnded: true }) };
 }
 
@@ -54,7 +53,7 @@ function parseGame(data: string): Game {
   return JSON.parse(data);
 }
 
-export class GameRoom extends DurableObject<Env> {
+export class TableRoom extends DurableObject<Env> {
   private table: OnlineTable = new OnlineTable(this.ctx, {
     practiceBots: () => this.env.BOT_ROLLOUT === "practice",
     testBotDelay: () => this.env.BOT_TEST_DELAY_MS === "100" ? 100 : undefined,
@@ -539,7 +538,10 @@ export class GameRoom extends DurableObject<Env> {
             }
           }
           if (action === "group-next" && room) {
-            assert(room.phase === "ended" || room.phase === "finished", 409, "Finish or end the table first.");
+            // A rematch lobby still belongs to the settled game. A switch
+            // to in-person play and Start both check this state atomically.
+            const switching = room.phase === "lobby" && room.rematchLobby && fields.mode === "manual";
+            assert(room.phase === "ended" || room.phase === "finished" || switching, 409, "Finish or end the table first.");
             if (room.phase === "ended" && !active.settlementApplied && !("settlementSkipped" in active) && !("closedAt" in active)) {
               applyCommand(active, "close-group-game", {}, at);
               this.recordEvent({ revision, action: "close-group-game", payload: {}, at });

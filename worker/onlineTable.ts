@@ -66,7 +66,8 @@ type Active = Common & {
   // The next deal maps display positions to actual seats. A replacement
   // inherits the open position without changing the order or any live hand.
   seatOrder?: number[];
-  nextDealerId?: string;
+  // Missing uses normal rotation. Null means the host requested a new draw.
+  nextDealerId?: string | null;
   replacedByBots?: Record<string, Player>;
   nextDealAt?: number;
   reactions?: Record<string, { value: string; at: number; targetId?: string }>;
@@ -579,7 +580,12 @@ export class OnlineTable {
     const present = occupied(room).filter(player => !player.left && live.has(player.token));
     const wasEmpty = emptySince !== undefined;
     if (wasEmpty && at - emptySince >= HOST_GRACE_MS) room.sleeping = true;
-    if (room.sleeping && wasEmpty && present.length) room.captain = (present.find(p => p.token === arriving) ?? present[0]).token;
+    if (room.sleeping && wasEmpty && present.length) {
+      room.captain = (present.find(p => p.token === arriving) ?? present[0]).token;
+      // A completed game has no turn to resume. Keep the roster, settings
+      // and final scores until the host explicitly chooses what comes next.
+      if (room.phase === "finished") delete room.sleeping;
+    }
     if (present.length) delete room.emptySince;
     else room.emptySince ??= at;
     if (present.some(player => player.token === captain(room))) delete room.hostAway;
@@ -596,14 +602,6 @@ export class OnlineTable {
     return this.ctx.storage.transaction(async (txn) => {
       const latest = this.room;
       if (!latest || latest.phase === "ended" || !this.trackPresence(latest, Date.now(), this.liveTokens(exclude), arriving)) return false;
-      if (latest.sleeping && latest.phase === "finished" && !latest.emptySince && latest.seriesId && !this.ledger.pendingTie()) {
-        const first = occupied(latest).find(p => p.token === captain(latest))!;
-        const lobby = this.freshLobby(latest, latest.seriesId, first.token, first.name, Date.now());
-        lobby.revision++;
-        this.ctx.storage.kv.put(TABLE_KEY, lobby);
-        await this.ledger.schedule(txn, alarmDeadline(lobby));
-        return true;
-      }
       latest.revision++;
       this.ctx.storage.kv.put(TABLE_KEY, latest);
       await this.ledger.schedule(txn, alarmDeadline(latest));
@@ -1054,15 +1052,27 @@ export class OnlineTable {
       room.turnVersion = turnVersion(room) + 1;
       return { room };
     }
-    assert(!room.sleeping || action === "settle" || action === "end", 409, "Resume the table first.");
+    assert(!room.sleeping || action === "settle" || action === "end" || action === "rematch", 409, "Resume the table first.");
     if (action === "bots") {
       this.toggleBots(room, live);
       return { room };
     }
     if (action === "dealer") {
-      assert(["lobby", "finished"].includes(room.phase) && occupied(room).some(p => p.id === value),
+      assert(["lobby", "finished"].includes(room.phase) && (value === "" || occupied(room).some(p => p.id === value && !p.detached)),
         400, "Choose a seated dealer before the next game.");
-      room.nextDealerId = value as string;
+      room.nextDealerId = value === "" ? null : value as string;
+      return { room };
+    }
+    if (action === "shuffle") {
+      assert(room.phase === "lobby" && seatsReserved(room), 409, "Reserve four seats in the lobby before shuffling.");
+      assert(value === undefined && requestId === undefined && target === undefined && replace === undefined,
+        400, "Shuffling seats takes no parameters.");
+      const order = room.seatOrder ?? [0, 1, 2, 3];
+      // Draw uniformly from the other 23 orders. Preview the result for
+      // everyone and keep it through Start, just like a manual seat swap.
+      do {
+        room.seatOrder = shuffled(order);
+      } while (room.seatOrder.every((position, i) => position === order[i]));
       return { room };
     }
     if (action === "swap") {
@@ -1128,6 +1138,7 @@ export class OnlineTable {
         room.rematchLobby = true;
         room.round = 0;
         room.deal = null;
+        delete room.sleeping;
         room.turnVersion = turnVersion(room) + 1;
         delete room.reactions;
         delete room.notices;
@@ -1146,9 +1157,9 @@ export class OnlineTable {
       delete room.rematchLobby;
       const hasBots = players.some(player => player.bot);
       const practice = hasBots && this.ledger.practiceBots();
-      const dealerId = room.nextDealerId ?? prior.nextDealerId;
+      const dealerId = room.nextDealerId === undefined ? prior.nextDealerId : room.nextDealerId;
       let dealer = players.findIndex(player => player.id === dealerId);
-      if (dealer < 0) dealer = previous.findIndex(player => player.id === prior.nextDealerId);
+      if (dealer < 0 && dealerId !== null) dealer = previous.findIndex(player => player.id === prior.nextDealerId);
       delete room.seatOrder;
       delete room.nextDealerId;
       delete room.replacedByBots;
@@ -1230,6 +1241,7 @@ export class OnlineTable {
       const ownSeat = token && room.phase !== "ended" ? occupied(room).find(p => p.token === token) : undefined;
       if (!route) return json({ name: room.name, phase: room.phase, host, owner, hasLedger: room.hasLedger,
         seated: Boolean(ownSeat && !ownSeat.left),
+        ...(host && room.phase === "finished" && { revision: room.revision }),
         ...(ownSeat?.left && { away: true, revision: room.revision }),
         ...(owner && { hostId: Object.entries(this.memberTokens()).find(([, code]) => code === room.host)?.[0] }),
         ...(room.phase === "ended" && host ? { revision: room.revision, scores: this.ledger.snapshot() } : {}) });

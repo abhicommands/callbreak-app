@@ -1139,6 +1139,66 @@ test("host swaps survive a spectator substitution and cannot move live hands", a
   assert.equal(Object.hasOwn(a.view, "sharedHand"), false);
 });
 
+test("host shuffle changes the lobby seat order while keeping the roster and selected dealer", async t => {
+  const worker = await localWorker();
+  t.after(() => worker.dispose());
+  await worker.start();
+  const game = harness(t, worker.origin);
+  const [host, ...guests] = game.players;
+  await game.setup({ bidSeconds: 0, playSeconds: 0 });
+  assert.equal((await game.command(host, "shuffle")).status, 409);
+  for (const guest of guests) await game.join(guest);
+  await waitFor(() => host.view.seats.every(seat => seat?.online));
+
+  assert.equal((await game.command(guests[0], "shuffle")).status, 403);
+  const identities = host.view.seats.map(seat => seat.id);
+  await game.apply(host, "dealer", { value: identities[2] });
+  assert.equal(host.view.nextDealerId, identities[2]);
+
+  let previousOrder = host.view.seatOrder ?? [0, 1, 2, 3];
+  for (let shuffle = 0; shuffle < 2; shuffle++) {
+    await game.apply(host, "shuffle");
+    const order = host.view.seatOrder;
+    assert.deepEqual([...order].sort(), [0, 1, 2, 3]);
+    assert.notDeepEqual(order, previousOrder);
+    assert.deepEqual(order.map(index => host.view.seats[index].id).sort(), [...identities].sort());
+    assert.equal(host.view.nextDealerId, identities[2]);
+    previousOrder = order;
+  }
+
+  // Initial ledger IDs are assigned at Start, so compare names and each
+  // original session's seat across that boundary.
+  const orderedNames = host.view.seatOrder.map(index => host.view.seats[index].name);
+  const dealer = host.view.seatOrder.indexOf(2);
+  await game.apply(host, "start");
+  assert.deepEqual(host.view.seats.map(seat => seat.name), orderedNames);
+  assert.equal(host.view.dealer, dealer);
+  for (const player of game.players) {
+    await waitFor(() => player.view.phase === "bidding");
+    assert.equal(orderedNames[player.view.seat], player.name);
+  }
+  assert.equal((await game.command(host, "shuffle")).status, 409);
+});
+
+test("clearing a named next dealer restores automatic dealer selection", async t => {
+  const worker = await localWorker();
+  t.after(() => worker.dispose());
+  await worker.start();
+  const game = harness(t, worker.origin);
+  const [host, ...guests] = game.players;
+  await game.setup({ bidSeconds: 0, playSeconds: 0 });
+  for (const guest of guests) await game.join(guest);
+  await waitFor(() => host.view.seats.every(seat => seat?.online));
+
+  await game.apply(host, "dealer", { value: host.view.seats[2].id });
+  assert.ok(host.view.nextDealerId);
+  await game.apply(host, "dealer", { value: "" });
+  assert.equal(Boolean(host.view.nextDealerId), false);
+  await game.apply(host, "start");
+  assert.equal(host.view.phase, "bidding");
+  assert.ok(Number.isInteger(host.view.dealer) && host.view.dealer >= 0 && host.view.dealer < 4);
+});
+
 test("spectators see public cards, can view one consenting hand, and hosts can lock and manage the table", async t => {
   const worker = await localWorker();
   t.after(() => worker.dispose());

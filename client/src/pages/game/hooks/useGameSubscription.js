@@ -10,7 +10,8 @@ export default function useGameSubscription(seriesId) {
     setSnapshot((current) =>
       !current || next.revision > current.revision ||
       (next.revision === current.revision && (next.expiresAt !== current.expiresAt ||
-        next.tablePhase !== current.tablePhase || next.tableLocked !== current.tableLocked)) ? next : current);
+        next.tablePhase !== current.tablePhase || next.rematchLobby !== current.rematchLobby ||
+        next.tableLocked !== current.tableLocked)) ? next : current);
     setError("");
   }, [seriesId]);
 
