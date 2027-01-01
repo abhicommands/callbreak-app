@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FINAL_CARD_INTERVAL_MS, FINAL_TRICK_MS, seatPosition, TRICK_SWEEP_MS } from "../../../../server/src/services/callbreakCards.js";
 import CardFace from "./CardFace.jsx";
-import { PlayedCards, SpectatorBar } from "./Spectating.jsx";
+import { SpectatorBar } from "./Spectating.jsx";
 import BotPortrait from "./BotPortrait.jsx";
 import { Reaction, ReactionMenu } from "./Reactions.jsx";
 import { useTableAudio } from "./tableAudio.js";
@@ -269,7 +269,7 @@ function useHandMotion(cards) {
   return container;
 }
 
-export default function MatchTable({ view, board, openMenu, ready, connected, command, serverOffset, revealing, confirmPlay, effects, music, resultLedger }) {
+export default function MatchTable({ view, board, ready, connected, command, serverOffset, revealing, confirmPlay, effects, music, resultLedger }) {
   useTableAudio(view, effects, music);
   const [pending, setPending] = useState(null);
   const launch = useRef(null);
@@ -284,8 +284,7 @@ export default function MatchTable({ view, board, openMenu, ready, connected, co
   const felt = useRef(null);
   const { seat, turn, phase, spectating, legal, round, trick, lastTrick, seats,
     penultimate, lastWinnerId, side } = view;
-  const shared = spectating && view.watch?.status === "approved" && connected ? view.sharedHand : null;
-  const hand = spectating ? shared ?? EMPTY_HAND : view.hand;
+  const hand = spectating ? EMPTY_HAND : view.hand;
   const handRef = useHandMotion(hand);
   useLayoutEffect(() => {
     const move = launch.current;
@@ -314,8 +313,7 @@ export default function MatchTable({ view, board, openMenu, ready, connected, co
   const yourTurn = !spectating && active && turn === seat;
   const canAct = ready && !view.pausedBy && !view.sleeping && !seats[turn]?.left && yourTurn;
   const choosing = (canAct || Boolean(pending)) && phase === "playing" && legal.length > 0;
-  const watchedSeat = shared ? seats.findIndex(player => player?.id === view.watch.playerId) : -1;
-  const position = (index) => seatPosition(index, spectating ? Math.max(0, watchedSeat) : seat);
+  const position = (index) => seatPosition(index, spectating ? 0 : seat);
   const trickNumber = seats.reduce((count, player) => count + (player?.wins ?? 0), 0);
   const offset = serverOffset ?? view.serverOffset ?? 0;
   const sweeps = trick.length ? [] : [penultimate, lastTrick].filter(Boolean);
@@ -381,15 +379,12 @@ export default function MatchTable({ view, board, openMenu, ready, connected, co
           {view.autoNotice && <p className="match-notice" role="status">Your last automatic {view.autoNotice.action === "bid"
             ? `bid was ${view.autoNotice.value}` : `card was ${view.autoNotice.value.slice(1)}${SUITS[view.autoNotice.value[0]][0]}`}.</p>}
         </section>
-        {active && spectating && !shared && <SpectatorBar view={view} openMenu={openMenu} />}
-        {active && (!spectating || shared) && (
-          <section className="match-hand" aria-label={spectating ? "Shared hand" : "Your hand"}>
+        {active && spectating && <SpectatorBar view={view} />}
+        {active && !spectating && (
+          <section className="match-hand" aria-label="Your hand">
             <div className="match-hand-heading">
               {selectedCard && <h2>Tap again to play</h2>}
-              {spectating ? <>
-                <span>Spectating · {view.watch.name}’s hand</span>
-                <PlayedCards view={view} />
-              </> : <span>{hand.length} cards{yourTurn && phase === "playing" ? ` · ${legal.length} playable` : ""}</span>}
+              <span>{hand.length} cards{yourTurn && phase === "playing" ? ` · ${legal.length} playable` : ""}</span>
             </div>
 
             <div ref={handRef} className={`match-cards${choosing ? " match-cards-selecting" : ""}`}>
@@ -403,7 +398,7 @@ export default function MatchTable({ view, board, openMenu, ready, connected, co
                   style={{ "--offset": index - (hand.length - 1) / 2,
                     "--suit-gap": index && hand[index - 1][0] !== card[0] ? "3px" : "0px",
                     "--entry": `${index * 13}ms` }}
-                  onPlay={spectating ? undefined : origin => play(card, origin)} />
+                  onPlay={origin => play(card, origin)} />
               ))}
             </div>
           </section>

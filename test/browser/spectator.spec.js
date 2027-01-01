@@ -2,7 +2,7 @@ import { mutedContext } from "./muted.js";
 import { devices, expect, test } from "@playwright/test";
 import { localWorker } from "../local-worker.js";
 
-test("spectators see played cards only, request one shared hand, and hosts assign a player to watch", async ({ browser }) => {
+test("spectators can count public cards without access to private hands and hosts can reassign seats", async ({ browser }) => {
   test.setTimeout(45_000);
   const worker = await localWorker();
   const profile = devices[browser.browserType().name() === "webkit" ? "iPhone SE" : "Pixel 7"];
@@ -16,6 +16,7 @@ test("spectators see played cards only, request one shared hand, and hosts assig
     await host.getByLabel("Your name").fill("Host");
     await host.getByText("Timers & payouts", { exact: true }).tap();
     await host.getByRole("button", { name: "Untimed" }).tap();
+    await host.getByLabel("Card counter").check();
     await host.getByRole("button", { name: "Create online table" }).tap();
     await expect(host).toHaveURL(/\/play\/\d{6}$/);
     const invite = host.url();
@@ -97,20 +98,17 @@ test("spectators see played cards only, request one shared hand, and hosts assig
     await expect(firstTrick.getByText("Guest", { exact: true })).toHaveCount(1);
     await played.getByRole("button", { name: "Close played cards" }).tap();
 
-    await watcher.getByRole("button", { name: "Request hand" }).tap();
-    const request = watcher.getByRole("dialog", { name: "Table controls" });
-    await request.getByLabel("Player to watch").selectOption({ label: "Guest" });
-    await request.getByRole("button", { name: "Request hand", exact: true }).tap();
-    await expect(watcher.getByText("Waiting for Guest")).toBeVisible();
-    await tableControls(guest).tap();
-    const guestSettings = guest.getByRole("dialog", { name: "Table controls" });
-    await expect(guestSettings.getByText(/Watcher wants to see your hand/)).toBeVisible();
-    await guestSettings.getByRole("button", { name: "Allow" }).tap();
-    await guest.getByRole("button", { name: "Back to game" }).tap();
-    const shared = watcher.getByRole("region", { name: "Shared hand" });
-    await expect(shared.locator(".playing-card")).toHaveCount(handSize - 1);
-    await expect(shared.locator("button.playing-card")).toHaveCount(0);
-    await expect(watcher.getByRole("region", { name: "Your hand" })).toHaveCount(0);
+    await expect(watcher.getByRole("button", { name: "Request hand" })).toHaveCount(0);
+    await watcher.getByRole("button", { name: "Card counter" }).tap();
+    const counter = watcher.getByRole("region", { name: "Card counter" });
+    await expect(counter.locator(".counter-card")).toHaveCount(52);
+    await expect(counter.locator(".counter-card[data-played]").nth(3)).toBeVisible();
+    await tableControls(watcher).tap();
+    const settings = watcher.getByRole("dialog", { name: "Table controls" });
+    await expect(settings.getByLabel("Player to watch")).toHaveCount(0);
+    await expect(settings.getByRole("button", { name: "Request hand" })).toHaveCount(0);
+    await settings.getByRole("button", { name: "Back to game" }).tap();
+    await expect(watcher.locator(".match-hand")).toHaveCount(0);
 
     await tableControls(host).tap();
     const controls = host.getByRole("dialog", { name: "Table controls" });
@@ -118,15 +116,17 @@ test("spectators see played cards only, request one shared hand, and hosts assig
     if (!await people.evaluate(element => element.open)) await people.getByText("Manage table", { exact: true }).tap();
     await people.getByRole("button", { name: "Manage Watcher" }).tap();
     const eligible = people.getByRole("button", { name: "Seat Watcher here" });
-    await expect(eligible).toHaveCount(1);
-    await expect(eligible).toContainText("Guest");
+    await expect(eligible).toHaveCount(3);
+    const guestSeat = eligible.filter({ hasText: "Guest" });
+    await expect(guestSeat).toHaveCount(1);
     if (process.env.TABLE_SCREENSHOTS) await host.screenshot({
       path: ".tooling/dec23/assign-" + browser.browserType().name() + ".png", scale: "css",
     });
     host.once("dialog", dialog => dialog.accept());
-    await eligible.tap();
+    await guestSeat.tap();
     await expect(watcher.getByRole("region", { name: "Your hand" }).locator(".playing-card")).toHaveCount(handSize - 1);
     await expect(guest.getByText("Spectating", { exact: true })).toBeVisible();
+    await expect(guest.locator(".match-hand")).toHaveCount(0);
     await controls.getByRole("button", { name: "Back to game" }).tap();
 
     await tableControls(host).tap();

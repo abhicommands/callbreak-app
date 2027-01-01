@@ -7,8 +7,8 @@ import { HttpError, assert } from "../server/src/utils/errors.js";
 import { asObject, backupVerifier, bearer, credential, digest, json, matches, readJson, type Payload } from "./protocol";
 
 import {
-  addViewer, answerHand, beginSharing, blockedReason, dropViewer, protectSeat, rememberHand,
-  requestHand, revokeAccess, samePerson, seatLimit, shareRequests, spectatorView, type Access, type Player, type Viewer,
+  addViewer, blockedReason, dropViewer, protectSeat, rememberHand, rememberSeats,
+  samePerson, seatLimit, type Player, type Viewer,
 } from "./tableAccess";
 
 export const TABLE_ROUTE = /^\/api\/table\/([1-9][0-9]{5})(?:\/(setup|join|command|recover|socket|export))?$/;
@@ -54,7 +54,6 @@ type Active = Common & {
   seats: (Player | null)[]; pending: Viewer[]; round: number; dealer: number;
   locked?: boolean;
   kicked?: string[];
-  watches?: Access["watches"];
   deal: Deal | null; nextPlayer: number;
   seriesId?: string; gameIndex?: number;
   prepared?: boolean;
@@ -203,7 +202,6 @@ export class OnlineTable {
         protectSeat(seat, token, this.liveTokens(), at);
         if (midDeal(room)) rememberHand(room, { token, name: seat.name }, room.seats.indexOf(seat));
       }
-      if (previous && previous !== token) revokeAccess(room, previous);
     }
     assert(!seat?.bot && !matches(token, room.recovery), 403, "Choose a registered human player.");
     assert(!Object.entries(members).some(([id, existing]) => id !== playerId && token === existing) &&
@@ -384,11 +382,13 @@ export class OnlineTable {
     const last = deal?.lastTrick;
     const until = revealUntil(deal);
     const revealed = participant && last && now < (until || last.completedAt + TRICK_SWEEP_MS) ? last : null;
+    // The forced last trick is committed in one operation. Its four faces
+    // enter the display one at a time from lastTrick as the table reveals them.
+    const completed = revealed?.automatic ? deal?.tricks?.slice(0, -1) : deal?.tricks;
     return {
       ...header, seat, locked: Boolean(room.locked), kicked: room.kicked?.includes(token),
-      ...(viewer && spectatorView(room, viewer, playing)),
+      ...(viewer && { spectating: true, spectatorId: viewer.id }),
       publicTricks: viewer ? deal?.tricks ?? [] : undefined,
-      handRequests: seat >= 0 && participant ? shareRequests(room, room.seats[seat]!) : [],
       spectators: requests,
       bans: host ? (room.bans ?? []).map(({ id, name }) => ({ id, name })) : undefined,
       savedName: seat < 0 && room.hasLedger ? this.knownPlayer(token)?.name : undefined, pausedBy: room.pausedBy, sleeping: Boolean(room.sleeping),
@@ -400,9 +400,8 @@ export class OnlineTable {
       turnVersion: turnVersion(room), round: room.round, dealer: deal?.side?.bidder ?? room.dealer,
       prepared: Boolean(room.prepared), regularDealer: room.dealer, revealUntil: until,
       nextDealAt: room.nextDealAt,
-      // Only face-up plays enter the counter, never a hand or the future automatic reveal.
-      playedCards: room.settings?.cardCounter && seat >= 0 && !room.seats[seat]?.left && deal && midDeal(room) ?
-        [...(deal.tricks ?? []).flatMap(trick => trick.plays), ...deal.trick].map(play => play.card) : undefined,
+      playedCards: room.settings?.cardCounter && participant && deal && (playing || revealed) ?
+        [...(completed ?? []).flatMap(trick => trick.plays), ...deal.trick].map(play => play.card) : undefined,
       // Keep final trick counts even if a seat is vacated on the results screen.
       side: deal?.side && { ...deal.side, wins: deal.wins },
       gameIndex: room.gameIndex ?? Number(room.hasLedger),
@@ -610,8 +609,8 @@ export class OnlineTable {
   }
 
   private botMove(room: Active, deal: Deal, seat: number) {
-    // Pass a separate observation, never the room, the other hands, consent
-    // state, stored decisions, or a seed derived from the true shuffle.
+    // Bots receive their own hand and public observations. Keep other hands,
+    // stored decisions and any seed derived from the shuffle out of this input.
     type Result = { status: string; points: Record<string, number>; actuals: Record<string, number>; bids: Record<string, number> };
     const { game } = this.ledger.snapshot() as { game: { roundData: Record<string, Result>; rosterChanged?: boolean } };
     const past = Object.values(game.roundData).filter(r => r.status === "PLAYED" || r.status === "AUTO_AWARDED");
@@ -705,7 +704,7 @@ export class OnlineTable {
     room.phase = "bidding";
     room.deal = { hands: dealHands(), bids: [null, null, null, null], wins: [0, 0, 0, 0],
       turn: first, trick: [], tricks: [], lastTrick: null };
-    beginSharing(room);
+    rememberSeats(room);
   }
 
   private bid(room: Active, deal: Deal, seat: number, value: unknown, seriesId: string, at: number) {
@@ -880,10 +879,7 @@ export class OnlineTable {
       assert(person && !previous.left, 409, "Choose a seated player.");
       addViewer(room, previous);
     }
-    if (person) {
-      revokeAccess(room, previous.token);
-      if (midDeal(room)) rememberHand(room, previous, seat);
-    }
+    if (person && midDeal(room)) rememberHand(room, previous, seat);
     if (disposition === "ban") {
       assert(person, 409, "Choose a human player to ban.");
       (room.bans ??= []).push({ id: crypto.randomUUID(), name: previous.name, token: previous.token });
@@ -936,16 +932,7 @@ export class OnlineTable {
       dropViewer(room, viewer);
       return { room, refresh: false };
     }
-    if (viewer && action === "request-hand") {
-      assert(midDeal(room), 409, "Request a hand during a deal.");
-      requestHand(room, viewer, target);
-      return { room, refresh: false };
-    }
     assert(seat >= 0, 403, "You do not have a seat at this table.");
-    if (action === "answer-hand") {
-      answerHand(room, room.seats[seat]!, requestId, value);
-      return { room, refresh: false };
-    }
     if (action === "spectate" && target === undefined) {
       assert(!host, 409, "Make another player host before spectating.");
       this.vacate(room, seat, "spectate");
@@ -985,7 +972,6 @@ export class OnlineTable {
       return { room };
     }
     if (action === "leave") {
-      revokeAccess(room, token);
       if (midDeal(room)) rememberHand(room, room.seats[seat]!, seat);
       // Before the first ledger exists the lobby is the only record of
       // the owner's identity. Keep it available for exact-name returns.
@@ -1006,10 +992,7 @@ export class OnlineTable {
       assert(typeof value === "boolean", 400, "Choose a lock setting.");
       assert(!value || seatsReserved(room), 409, "Reserve all four seats before locking.");
       room.locked = Boolean(value);
-      if (room.locked) {
-        for (const watcher of room.pending) revokeAccess(room, watcher.token);
-        room.pending = [];
-      }
+      if (room.locked) room.pending = [];
       return { room, ledgerChanged: room.hasLedger };
     }
     if (action === "transfer-host") {
@@ -1142,7 +1125,6 @@ export class OnlineTable {
         room.turnVersion = turnVersion(room) + 1;
         delete room.reactions;
         delete room.notices;
-        delete room.watches;
         delete room.nextDealAt;
         return { room, ledgerChanged: true };
       }
@@ -1195,7 +1177,6 @@ export class OnlineTable {
         }
         room.hasLedger = true;
       }
-      delete room.watches;
       this.startDeal(room);
       this.resetClock(room, at);
       return { room, ledgerChanged: true };
@@ -1254,6 +1235,9 @@ export class OnlineTable {
     const fields = asObject(data, route === "setup" ? ["name", "player", "recovery", "settings"] :
       route === "join" ? ["name", "watch"] : route === "recover" ? ["newToken"] :
         ["revision", "turnVersion", "gameIndex", "action", "value", "requestId", "target", "replace"]);
+    if (route === "command") {
+      assert(fields.action !== "request-hand" && fields.action !== "answer-hand", 403, "Hands are private.");
+    }
     const replacement = route === "setup" ? await backupVerifier(fields.recovery) :
       route === "recover" ? await digest(credential(fields.newToken)) : "";
     if (replacement) assert(token !== replacement, 400, "Use separate table and recovery codes.");
@@ -1296,7 +1280,6 @@ export class OnlineTable {
           const previous = room.phase !== "ended" && occupied(room).find((player) => player.token === room.host);
           if (room.phase !== "ended") {
             assert(!blockedReason(room, replacement), 403, "This session is blocked.");
-            revokeAccess(room, room.host);
           }
           if (previous) {
             if (midDeal(room)) rememberHand(room, { name: previous.name, token: replacement }, room.seats.indexOf(previous));
@@ -1375,12 +1358,8 @@ export class OnlineTable {
             const move = fields.action === "bid" || fields.action === "play";
             if ((room.lastCommand?.token === token && room.lastCommand.key === key) ||
               (move && room.recentMoves?.some((entry) => entry.token === token && entry.key === key))) return { status: 200 };
-            // Emotes and sharing use stable player or request IDs, rechecked
-            // below. A card play does not invalidate consent for this game.
             const directed = fields.action === "react" && typeof fields.target === "string";
-            const sharing = (fields.action === "request-hand" || fields.action === "answer-hand") &&
-              fields.gameIndex !== undefined && fields.gameIndex === room.gameIndex;
-            assert(directed || sharing || (move && fields.turnVersion !== undefined
+            assert(directed || (move && fields.turnVersion !== undefined
               ? fields.turnVersion === turnVersion(room) : fields.revision === room.revision),
             409, move ? "That turn has already moved on." : "The table updated. Review it and try again.");
             const change = this.command(room, token, id, fields, at, this.liveTokens(), arrival);

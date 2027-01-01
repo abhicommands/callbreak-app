@@ -4,6 +4,9 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 ## Integrated milestones
 
+- The optional card counter opens beside Scores as a small floating notebook. Bids, the felt and the hand stay in place. It counts face-up cards through the final reveal and resets each deal. Players and spectators use the same count. The Worker rejects obsolete hand requests.
+- The v22 reset switches rooms to `DealRoom`. A local upgrade invalidated both old invitations, the lobby, host and ledger editor sessions, snapshot and history. The directory retained the issued numbers and discarded the setup receipts.
+
 - The v20 production switch changed both invitation lookups, the host seat, lobby, ledger editor, snapshot and history from 200 to 404. The v21 migration retires only `GameRoom`. The local dependency audit is clean after patching the Miniflare and ESLint dependencies.
 
 - Live controls share the felt with the top player and landscape uses a shorter single row of cards. Hosts can shuffle the four reserved seats, select a dealer or restore Automatic draw.
@@ -16,7 +19,7 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 - The same six digits appear in table and ledger URLs. Existing player permissions still use private session tokens. Expiry retires the code without retaining the room ID. Production switched to `RoomLedger` and `RoomDirectory` in v16. Both code lookups, the lobby, ledger and history went from 200 to 404 before v17 retires both old namespaces.
 - **Manage table** combines dealer selection, swaps, spectator assignment, host transfer, moderation and locking. Drag or tap to move. A swap keeps its position across substitutions and cannot change live hands.
-- Browser checks use one headless worker with bundled Chromium and WebKit. Audio is muted and no installed browsers launch. Both profiles passed the short-link, ledger return, drag and tap, spectator consent, host transfer and lock checks. Worker checks also covered expiry and substitution after a swap.
+- Browser checks use one headless worker with bundled Chromium and WebKit. Audio is muted and no installed browsers launch. Both profiles passed the short-link, ledger return, drag and tap, spectator privacy, host transfer and lock checks. Worker checks also covered expiry and substitution after a swap.
 
 - Six-digit public codes resolve to a live table or ledger. Code lookup is rate limited and never issues a seat credential. Production switched to `ClubLedger` and `RoomCodes` in v14. The old test lobby, ledger and history each returned 200 before release and 404 afterward. Migration v15 deletes the retired `SessionLedger` namespace.
 - Play again returns everyone to the lobby with the next dealer, seats and settings. The host can rearrange players and change settings before Start.
@@ -37,7 +40,7 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 - New bot games post balances. **Settle without bots** removes unpaid bot obligations before netting human payments and records the waiver. Existing practice games stay score-only. Set the production Worker variable `BOT_ROLLOUT` to `practice` to suspend search and start future bot games in practice mode without dropping newer ledger events.
 
 - Production switched to fresh `GroupLedger` storage in `v8-group-ledger`. Live assets matched the local build and the old test lobby went from HTTP 200 to 404. The subsequent `v9-retire-table-ledger` migration deletes only the unbound `TableLedger` namespace. The separate preview Worker keeps its original binding.
-- Extra players spectate. The Worker shares only public plays plus one hand by consent, with one choice per game. Hosts can seat a viewer, move a player, transfer hosting, kick or ban. The four-seat lock removes spectators and blocks other sessions without restricting ledger reads.
+- Extra players spectate. Spectators see only public plays. A former player can return only to their original seat until the next deal. Hosts can seat a viewer, move a player, transfer hosting, kick or ban. The four-seat lock removes spectators and blocks other sessions without restricting ledger reads.
 - Table and ledger joins reject active duplicate names and protect the original browser for one minute after disconnect detection. A ledger supports one in-person or online game at a time.
 - The live scorecard includes **Go to ledger**. Ledger links keep an active game in its tab. Players can send a reaction to their own seat or another player.
 - Regular scorecards use the opening bidding order and signed scores. The next game advances by one seat. High calls have separate caller-first scorecards and leave the regular rotation intact. Each recorded online game has an analytics JSON download.
@@ -55,7 +58,7 @@ The opponent and settings update passed 61 quick tests, the extended bot Worker 
 
 The bot release passed lint, TypeScript, the quick suite, all eight extended scenarios across parallel runs, both Wrangler dry runs and 22 browser cases across Android Chromium and iPhone WebKit profiles. Tests cover exact-nine awards, card tracking, standings-sensitive decisions, human-only settlement, backup replay and the practice rollback. In a local comparison over 40 fixed deals played twice with seats swapped, the bots made 115 of 160 three-trick calls versus 98 for the previous policy. This isolates card play with fixed bids.
 
-Android Chromium and iPhone WebKit profiles covered watching, consent, seat changes, host handoff, locking and active duplicate rejection. Worker checks cover reconnect grace, shared-hand privacy, substitutions and mode exclusivity.
+Android Chromium and iPhone WebKit profiles covered watching, live card counts, seat changes, host handoff, locking and active duplicate rejection. Worker checks cover reconnect grace, hand privacy, substitutions and mode exclusivity.
 
 Use Node 24.22.3. Pushes run `npm run test:quick`. Run the Ledger workflow with target `verify` for all phone profiles and extended Worker scenarios including real one-minute disconnect intervals. The continuity browser test starts with a settled manual game, opens the original link on four fresh profiles, finishes an eight-bid game and five online deals, then checks balances and rotation in the next manual game. Use `TABLE_SCREENSHOTS=1 npm run test:browser` to reproduce local screenshots in `.tooling/screens/`.
 

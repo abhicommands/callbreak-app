@@ -4,7 +4,7 @@ import { randomIndex } from "../server/src/services/callbreakCards.js";
 const WINDOW_MS = 300_000;
 // Change with the room namespace. A pre-reset setup retry must never
 // recreate an old invitation, even within the five-minute retry window.
-export const SETUP_SCOPE = "v20-table-rooms";
+export const SETUP_SCOPE = "v22-deal-rooms";
 
 // Keep this object's namespace and name across resets. Only the numbers
 // are permanent. No room data, private credentials or aliases live here.

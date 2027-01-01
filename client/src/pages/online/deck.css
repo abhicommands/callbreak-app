@@ -3,7 +3,7 @@
 [data-suit="H"] { --ink-suit: #cc1837; }
 [data-suit="C"] { --ink-suit: #007258; }
 [data-suit="D"] { --ink-suit: #184eb4; }
-.record-card[data-suit], .counter-suit .counter-card, .fan .playing-card { color: var(--ink-suit); }
+.record-card[data-suit], .fan .playing-card { color: var(--ink-suit); }
 .online-page .playing-card {
   position: relative; display: block; flex: none; container: face / inline-size;
   width: var(--hand-size); height: calc(var(--hand-size) * 1.42); min-height: 0; min-width: 0;
@@ -151,7 +151,7 @@
   .match-hand-heading { min-height: 19px; margin-bottom: 8px; gap: 16px; justify-content: center; }
   .match-hand-heading h2 { font-size: 11px; margin: 0; }
   @media (min-width: 480px) {
-    .match-hand-heading:not(:has(.show-plays)) {
+    .match-hand-heading {
       position: absolute; left: 12px; bottom: calc(100% + 8px); margin: 0; width: 25%;
       flex-direction: column; align-items: flex-start; gap: 2px; min-height: 0; pointer-events: none;
     }

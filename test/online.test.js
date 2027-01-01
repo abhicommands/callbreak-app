@@ -1199,7 +1199,7 @@ test("clearing a named next dealer restores automatic dealer selection", async t
   assert.ok(Number.isInteger(host.view.dealer) && host.view.dealer >= 0 && host.view.dealer < 4);
 });
 
-test("spectators see public cards, can view one consenting hand, and hosts can lock and manage the table", async t => {
+test("spectators see public cards but never private hands, and hosts can lock and manage the table", async t => {
   const worker = await localWorker();
   t.after(() => worker.dispose());
   await worker.start();
@@ -1241,26 +1241,22 @@ test("spectators see public cards, can view one consenting hand, and hosts can l
   assert.equal(spectator.view.seat, -1);
   assert.deepEqual(spectator.view.hand, []);
   assert.deepEqual(spectator.view.legal, []);
-  assert.equal(Object.hasOwn(spectator.view, "sharedHand"), false);
-  assert.equal(Object.hasOwn(spectator.view, "hands"), false);
+  for (const key of ["watch", "sharedHand", "canRequestHand", "handRequests"]) {
+    assert.equal(Object.hasOwn(spectator.view, key), false, `spectator view must omit ${key}`);
+  }
 
   const target = guests[0];
   const targetId = target.view.seats[target.view.seat].id;
-  const { gameIndex, revision } = spectator.view;
-  await game.apply(host, "react", { target: targetId, value: "👏" });
-  await waitFor(() => spectator.view.revision > revision);
+  assert.equal((await game.command(spectator, "request-hand", { target: targetId })).status, 403);
   assert.equal((await game.command(spectator, "request-hand", {
-    target: targetId, revision, gameIndex: gameIndex - 1,
-  })).status, 409);
-  await game.apply(spectator, "request-hand", { target: targetId, revision, gameIndex });
-  await waitFor(() => target.view.handRequests?.some(item => item.id === request.id));
-  assert.deepEqual(target.view.handRequests.find(item => item.id === request.id), {
-    id: request.id, name: spectator.name, status: "pending",
-  });
-  assert.equal((await game.command(host, "answer-hand", { requestId: request.id, value: "approve" })).status, 403);
-  await game.apply(target, "answer-hand", { requestId: request.id, value: "approve", revision, gameIndex });
-  await waitFor(() => spectator.view.watch?.status === "approved" && spectator.view.sharedHand?.length === 13);
-  assert.deepEqual(spectator.view.sharedHand, target.view.hand);
+    target: targetId, gameIndex: spectator.view.gameIndex,
+  })).status, 403);
+  assert.equal((await game.command(target, "answer-hand", {
+    requestId: spectator.view.spectatorId, value: "approve",
+  })).status, 403);
+  assert.equal((await game.command(target, "answer-hand", {
+    requestId: spectator.view.spectatorId, value: "approve", gameIndex: target.view.gameIndex,
+  })).status, 403);
   await game.bidAll(game.players, [3, 3, 3, 3]);
   for (let play = 0; play < 4; play++) {
     const seat = host.view.turn;
@@ -1271,19 +1267,21 @@ test("spectators see public cards, can view one consenting hand, and hosts can l
   await waitFor(() => spectator.view.publicTricks?.length === 1);
   assert.equal(spectator.view.publicTricks[0].plays.length, 4);
   assert.ok(spectator.view.publicTricks[0].plays.every(play => play.id && play.name && play.card));
-  for (const player of game.players) assert.equal(Object.hasOwn(player.view, "sharedHand"), false);
-  assert.equal((await game.command(spectator, "request-hand", { target: host.view.seats[host.view.seat].id })).status, 409);
-  await game.apply(target, "answer-hand", { requestId: request.id, value: "revoke" });
-  await waitFor(() => spectator.view.watch?.status === "revoked" &&
-    !Object.hasOwn(spectator.view, "sharedHand"));
+  for (const player of [...game.players, spectator]) {
+    for (const key of ["watch", "sharedHand", "canRequestHand", "handRequests"]) {
+      assert.equal(Object.hasOwn(player.view, key), false, `${player.name} view must omit ${key}`);
+    }
+  }
+  assert.equal(request.seatLimit, undefined);
   assert.equal((await game.command(host, "approve", {
-    requestId: request.id, target: guests[1].view.seat, replace: true,
+    requestId: request.id, target: guests[1].view.seat,
   })).status, 409);
 
   await game.apply(host, "lock", { value: true });
   assert.equal(host.view.locked, true);
   await waitFor(() => spectator.view.phase === "blocked");
   assert.equal(spectator.view.publicTricks, undefined);
+  assert.equal(spectator.view.playedCards, undefined);
   assert.equal(spectator.view.sharedHand, undefined);
   assert.equal((await game.command(host, "spectate", { target: guests[0].view.seat })).status, 403);
   assert.equal((await game.command(host, "bots")).status, 409);
@@ -1317,7 +1315,61 @@ test("spectators see public cards, can view one consenting hand, and hosts can l
   await game.apply(guests[0], "unban", { target: request.id });
 });
 
-test("hand consent cannot be reset by a kick or used to take another hand through either join path", async t => {
+test("face-up card counter is opt-in for seated players and admitted spectators", { timeout: 30_000 }, async t => {
+  const worker = await localWorker();
+  t.after(() => worker.dispose());
+  await worker.start();
+  const game = harness(t, worker.origin);
+  const [host, ...guests] = game.players;
+  await game.setup({ bidSeconds: 0, playSeconds: 0, cardCounter: true });
+  for (const player of guests) await game.join(player);
+  await waitFor(() => host.view.seats.every(seat => seat?.online));
+  await game.apply(host, "start");
+  const spectator = game.actor("Visitor");
+  await game.join(spectator);
+  await waitFor(() => spectator.view.spectating && host.view.spectators?.some(entry => entry.id === spectator.view.spectatorId));
+  await game.bidAll(game.players, [3, 3, 3, 3]);
+
+  const dropped = [];
+  async function checkCounter() {
+    const participants = [...game.players, spectator];
+    await waitFor(() => participants.every(player => player.view.playedCards?.length === dropped.length));
+    for (const player of participants) assert.deepEqual(player.view.playedCards, dropped);
+    assert.deepEqual(spectator.view.hand, []);
+    assert.deepEqual(spectator.view.legal, []);
+  }
+  await checkCounter();
+  for (let count = 1; count <= 5; count++) {
+    const turn = game.players.find(player => player.view.seat === host.view.turn);
+    if (count === 5) {
+      assert.equal(spectator.view.publicTricks.length, 1);
+      assert.equal(spectator.view.publicTricks[0].plays.length, 4);
+      spectator.socket.close();
+      await waitFor(() => !host.view.spectators[0].online);
+      await spectator.connect();
+      await checkCounter();
+    }
+    await waitFor(() => turn.view.legal.length > 0);
+    const card = turn.view.legal[0];
+    await game.apply(turn, "play", { value: card });
+    dropped.push(card);
+    await checkCounter();
+  }
+  const visitor = game.actor("Outside");
+  await visitor.connect();
+  assert.equal(visitor.view.playedCards, undefined);
+  await game.apply(host, "kick", { target: spectator.view.spectatorId });
+  await waitFor(() => spectator.view.kicked);
+  assert.equal(spectator.view.spectating, undefined);
+  assert.equal(spectator.view.publicTricks, undefined);
+  assert.equal(spectator.view.playedCards, undefined);
+  assert.equal((await game.command(spectator, "request-hand", { target: host.view.seats[host.view.seat].id })).status, 403);
+  assert.equal((await game.request(game.path + "/join", { player: spectator, body: { name: spectator.name } })).status, 200);
+  await waitFor(() => spectator.view.spectating);
+  await checkCounter();
+});
+
+test("a previous player cannot see another hand through seating or either join path", async t => {
   const worker = await localWorker();
   t.after(() => worker.dispose());
   await worker.start();
@@ -1326,38 +1378,29 @@ test("hand consent cannot be reset by a kick or used to take another hand throug
   await game.setup();
   for (const player of [first, second, fourth]) await game.join(player);
   await game.apply(host, "start");
-  const watcher = game.actor("Visitor");
-  await game.join(watcher);
-  const target = first.view.seats[first.view.seat].id;
-  const requestId = watcher.view.spectatorId;
-  await game.apply(watcher, "request-hand", { target });
-  await game.apply(first, "answer-hand", { requestId, value: "deny" });
-  await waitFor(() => watcher.view.watch?.status === "denied");
-  assert.equal(watcher.view.sharedHand, undefined);
-  await game.apply(host, "kick", { target: requestId });
-  await waitFor(() => watcher.view.kicked);
-  assert.equal(watcher.view.spectating, undefined);
-  assert.equal(watcher.view.publicTricks, undefined);
-  assert.equal((await game.command(watcher, "request-hand", { target })).status, 403);
-  assert.equal((await game.request(game.path + "/join", { player: watcher, body: { name: watcher.name } })).status, 200);
-  await waitFor(() => watcher.view.spectating);
-  assert.equal(watcher.view.canRequestHand, false);
-  assert.equal((await game.command(watcher, "request-hand", { target: second.view.seats[second.view.seat].id })).status, 409);
-
-  const allowed = game.actor("Viewer");
-  await game.join(allowed);
-  await game.apply(allowed, "request-hand", { target });
-  await game.apply(first, "answer-hand", { requestId: allowed.view.spectatorId, value: "approve" });
-  await waitFor(() => allowed.view.sharedHand?.length === 13);
-  await game.apply(allowed, "leave");
+  await waitFor(() => game.players.every(player => player.view.hand.length === 13));
+  for (const player of game.players) assert.equal(Object.hasOwn(player.view, "playedCards"), false);
+  const originalSeat = first.view.seat;
+  await game.apply(host, "spectate", { target: originalSeat });
+  await waitFor(() => first.view.spectating);
+  assert.equal(first.view.playedCards, undefined);
+  assert.equal(host.view.spectators[0].seatLimit, originalSeat);
+  assert.deepEqual(first.view.hand, []);
+  const result = await game.command(host, "approve", {
+    requestId: first.view.spectatorId, target: second.view.seat, replace: true,
+  });
+  assert.equal(result.status, 409);
+  assert.match(result.data.error, /seen another hand/);
+  await game.apply(first, "leave");
   await game.apply(second, "leave");
   for (const endpoint of [game.path + "/join", game.ledger + "/claim"]) {
-    const result = await game.request(endpoint, { player: allowed, body: { name: second.name } });
+    const result = await game.request(endpoint, { player: first, body: { name: second.name } });
     assert.equal(result.status, 409);
-    assert.match(result.data.error, /seen another hand/);
+    assert.equal(result.data.error, endpoint.endsWith("/join")
+      ? "Use your own registered human name." : "Use a fresh session for this player.");
   }
-  assert.deepEqual(allowed.view.hand, []);
-  assert.equal(allowed.view.sharedHand, undefined);
+  assert.deepEqual(first.view.hand, []);
+  assert.equal(first.view.sharedHand, undefined);
 });
 
 test("a duplicate device can reclaim the reserved seat after disconnect grace expires @extended", { timeout: 90_000 }, async t => {

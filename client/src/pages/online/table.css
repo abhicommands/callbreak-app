@@ -45,8 +45,6 @@ body:has(.online-in-game[data-live]) .app-bar { display: none; }
   background: radial-gradient(circle closest-side, #08191e80 79%, #ffe4a638 82%, transparent 87%);
   color: #ffedc8;
 }
-.online-in-game[data-live] .online-header .hand-access { order: 1; }
-.online-in-game[data-live] .online-header .hand-access span { display: none; }
 .online-in-game .online-header h1 {
   flex: 1; min-width: 0; margin: 0; font: 600 1.22rem Georgia,serif;
   letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -270,10 +268,12 @@ body:has(.online-in-game[data-live]) .app-bar { display: none; }
 .online-in-game:not([data-live]) .online-header { gap: 3px; }
 .online-in-game:not([data-live]) .online-header h1 { min-width: 48px; }
 .online-in-game:has(.counter-toggle) .match-status { left: 138px; }
-.online-in-game:has(.hand-access) .match-status { right: 138px; }
-@media (max-width: 479px) {
-  .online-in-game[data-live] .online-header .hand-access { position: absolute; top: 48px; right: 4px; }
-  .online-in-game:has(.hand-access) .match-status { right: 96px; }
+@media (max-width: 375px) {
+  .online-in-game:has(.counter-toggle):not(:has(.pause-game)) .match-status { right: 52px; }
+  .online-in-game:has(.counter-toggle) .match-status strong {
+    text-align: center; white-space: normal; text-wrap: balance; line-height: 1.2;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  }
 }
 
 /* On phones turned sideways, both sets of tools sit beside the north
@@ -406,7 +406,7 @@ body:has(.online-in-game) .app-bar { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .match-results { animation: finish .24s ease-out; }
 }
-.online-page :is(.live-board,.card-counter,.reactions) {
+.online-page :is(.live-board,.reactions) {
   padding: 0; width: min(520px,96vw); max-width: none; max-height: 96dvh;
   border: 0; color: var(--ink); background: var(--surface); border-radius: 20px;
   box-shadow: 0 20px 70px #00181266; overscroll-behavior: contain; margin: auto;
@@ -433,21 +433,101 @@ body:has(.online-in-game) .app-bar { display: none; }
 }
 .preferences select { width: auto; max-width: 60%; }
 .table-menu :is(.preferences,.table-controls) p { line-height: 1.35; }
-.online-page .card-counter { width: min(590px,96vw); }
-.card-counter > div { padding: clamp(8px,2vw,18px); }
-.card-counter header, .reactions header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.online-page .card-counter h2 { font: bold clamp(1rem,4vw,1.3rem) Georgia,serif; margin: 0; }
-.card-counter header span { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
-.counter-suit { display: grid; grid-template-columns: repeat(13,minmax(0,1fr)); gap: 2px; margin-top: 6px; }
-.counter-card {
-  position: relative; color: #222535; background: #fffdf8; border: 1px solid #b7b4ad; display: grid;
-  align-content: center; justify-items: center; border-radius: 5px; font: bold clamp(12px,3.7vw,19px)/1.1 Georgia,serif;
-  height: clamp(33px,min(10.8vw,15dvh),58px);
+.reactions header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+
+/* The counter floats below its button inside the table's safe area.
+   It never participates in the grid that sizes the felt and hand. */
+.online-in-game[data-live] .online-header .counter-toggle[aria-expanded=true] {
+  color: #241808;
+  background: radial-gradient(circle closest-side, #ffdc94 79%, #fff2ca 82%, transparent 87%);
 }
-.counter-card svg { width: 1.1em; margin: 0 auto; }
-.counter-card[data-played] { opacity: .42; background: var(--tint); color: var(--ink); }
-.counter-card[data-played]::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom right, transparent 46%, var(--ink) 48% 52%, transparent 54%); }
-@media (max-width: 380px) { .counter-suit { gap: 1px; } }
+.counter-toggle svg { width: 27px; height: 27px; stroke-width: 1.8; }
+.counter-toggle text { font: 750 13px system-ui,sans-serif; letter-spacing: -.04em; }
+.online-header .card-counter {
+  --counter-head: 36px;
+  --counter-row: clamp(17px,2.4dvh,22px);
+  position: absolute; top: 100%; left: 9px; width: min(318px,calc(100% - 18px));
+  pointer-events: auto; margin: 0; padding: 0 0 4px 10px; border-radius: 12px;
+  font-variant-numeric: tabular-nums; filter: drop-shadow(0 7px 10px #03141859);
+}
+.card-counter.notebook::before { top: var(--counter-head); bottom: 4px; width: 15px; --spacing: 25%; }
+.counter-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 3px;
+  background: var(--heading-paper); height: var(--counter-head); padding-left: 8px;
+  border-radius: 0 12px 0 0; white-space: nowrap;
+}
+.counter-heading strong { font: bold 15px Georgia,serif; }
+.counter-heading [role=status] { font-size: 12px; }
+.online-page .counter-heading button {
+  width: 44px; padding: 0; background: transparent; color: inherit;
+  border: 0; font-size: 22px; font-weight: 500; line-height: 1;
+}
+.counter-suit {
+  display: grid; grid-template-columns: 1.25fr repeat(13,minmax(0,1fr)) 1.35fr;
+  grid-auto-rows: var(--counter-row); border-top: 1px solid var(--rule);
+  color: var(--ink-suit); font: 700 clamp(12px,4.35cqw,15px)/1 system-ui,sans-serif;
+  letter-spacing: -.04em; text-align: center; font-variant-numeric: tabular-nums;
+}
+[data-theme=dark] .counter-suit[data-suit=S] { color: #f2f3ff; }
+[data-theme=dark] .counter-suit[data-suit=H] { color: #ff8291; }
+[data-theme=dark] .counter-suit[data-suit=C] { color: #7de3bb; }
+[data-theme=dark] .counter-suit[data-suit=D] { color: #87baff; }
+.counter-suit svg { width: 1.05em; place-self: center; }
+.counter-suit strong {
+  display: grid; place-items: center; background: var(--heading-paper);
+  color: var(--paper-ink); font-size: .9em; letter-spacing: 0;
+}
+.counter-card { position: relative; display: grid; place-items: center; }
+.counter-card[data-played] { color: color-mix(in srgb,var(--paper-ink) 40%,var(--paper)); }
+.counter-card[data-played]::after {
+  content: ""; position: absolute; width: 105%; height: 1.5px; rotate: -47deg;
+  background: var(--paper-ink); opacity: .72; border-radius: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card-counter { transform-origin: 100px top; animation: open-counter .16s ease-out; }
+  @keyframes open-counter { from { opacity: 0; transform: translateY(-4px) scale(.96); } }
+  .counter-card { transition: color .15s ease-out; }
+}
+/* Use the gap below the north seat on taller phones. In landscape, keep
+   the middle clear for bids and the current trick, even with browser bars. */
+@media (orientation: portrait) and (min-height: 790px) and (max-width: 600px) {
+  .online-header .card-counter {
+    top: clamp(50px,100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 665px,138px);
+    left: 50%; translate: -50% 0; --counter-head: 30px; --counter-row: min(2.2dvh,21px);
+  }
+}
+@media (max-height: 599px) {
+  .online-header .card-counter {
+    top: calc(100% - 2px); --counter-head: 26px; --counter-row: clamp(12px,2.7dvh,16px);
+  }
+  .counter-suit { font-size: 12px; }
+}
+@media (orientation: landscape) and (min-width: 480px) and (max-height: 599px) {
+  .online-header .card-counter {
+    width: min(304px,max(26% - 14px,50% - 148px)); --counter-row: clamp(14px,3.5dvh,21px);
+    --counter-head: 24px; top: calc(100% - 4px);
+  }
+}
+@container (max-width: 246px) {
+  .counter-heading { justify-content: flex-end; }
+  .counter-heading [role=status] { margin-right: auto; font-weight: 650; }
+  .counter-suit {
+    grid-template-columns: 1.15fr repeat(7,minmax(0,1fr));
+    grid-auto-rows: clamp(12px,4.7dvh,19px); font-size: clamp(10px,min(7.8cqw,4.3dvh),14px);
+  }
+  .counter-suit svg { grid-row: span 2; }
+  .counter-suit strong {
+    grid-row: 2; grid-column: 8; border-radius: 4px;
+    color: var(--paper); background: var(--paper-ink);
+  }
+  .counter-card[data-played]::after { width: 1.15em; }
+}
+@container (max-width: 270px) {
+  .counter-heading strong { display: none; }
+}
+@container (max-width: 168px) {
+  .counter-heading [role=status] span { position: absolute; clip-path: inset(50%); }
+}
 .online-page .react-toggle {
   position: absolute; left: 0; top: 0; z-index: 1; display: grid; align-content: end; justify-content: end;
   width: max(44px,calc(9px + clamp(30px,10cqh,51px))); height: max(44px,calc(7px + clamp(30px,10cqh,51px)));

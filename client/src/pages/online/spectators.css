@@ -1,19 +1,10 @@
 /* Table access lives in the existing controls sheet, away from the play area. */
 .online-page .menu-toggle b.watching { background: #dfbd7c; color: #191926; }
-.online-page .hand-access {
-  display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; padding: 0 3px;
-  background: transparent; border: 0; color: #ffdf9e; font-size: .8rem;
-}
-.hand-access svg { flex: none; }
-.hand-access span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 360px) {
-  .online-header:has(.counter-toggle) .hand-access span { display: none; }
-}
 .table-people h3 {
   font-size: .75rem; letter-spacing: .06em; text-transform: uppercase;
   margin: 18px 0 6px; color: var(--muted);
 }
-.online-page .table-people p, .online-page .spectator-controls p, .online-page .hand-requests p {
+.online-page .table-people p, .online-page .spectator-controls p {
   line-height: 1.4; color: var(--muted); font-size: .86rem;
 }
 .ban-row, .person-actions {
@@ -21,53 +12,29 @@
 }
 .person-row { border-top: 1px solid var(--line); }
 .ban-row { justify-content: space-between; padding: 6px 0; }
-.hand-requests .person-row { padding-bottom: 10px; }
 .person-actions button { flex: 1 0 auto; }
 .online-page .person-row button { font-size: .85rem; padding-inline: 10px; }
 .spectator-controls > button { margin-top: 12px; width: 100%; }
-.online-page .spectator-controls form { gap: 8px; }
-.spectator-controls select { width: 100%; min-width: 0; }
 .table-menu .online-panel { margin-block: 10px; }
-.table-menu .hand-requests h2, .table-menu .spectator-controls h2 { margin-top: 0; }
-.table-menu .hand-requests { border-color: var(--link); }
+.table-menu .spectator-controls h2 { margin-top: 0; }
 .table-menu .online-error { position: sticky; top: 68px; z-index: 2; }
 
-/* Spectators have a read-only dock. A shared hand uses the normal card layout. */
 .spectator-bar, .spectator-results {
   display: flex; align-items: center; justify-content: center; gap: 10px; min-width: 0;
   padding: 10px; border-top: 1px solid #d6bf8657;
 }
 .spectator-bar { background: linear-gradient(#ffffff08,transparent),var(--rail); }
-.spectator-bar > div { min-width: 0; }
-.spectator-bar strong, .spectator-bar small {
-  display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
-}
 .spectator-bar strong { font-size: .85rem; color: #ffdf9e; }
-.spectator-bar small { font-size: .75rem; margin-top: 3px; }
-.online-page .spectator-bar .request-hand, .online-page .match-live .show-plays {
+.online-page .match-live .show-plays {
   padding-inline: 11px; font-size: .82rem; border-radius: 13px;
   flex: none; color: #ffe6b2; background: #ffe6b212; border: 1px solid #ffe6b24a;
 }
-.online-page .spectator-bar .request-hand {
-  background: linear-gradient(135deg,#fff1c4,#ebbe75); color: #31230a;
-}
-.match-hand:has(.show-plays) .match-hand-heading { margin-bottom: 2px; gap: 6px; min-width: 0; }
-.match-hand:has(.show-plays) .match-hand-heading > span {
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.online-page .match-hand .show-plays { background: transparent; color: #ffdf9e; border: 0; }
 @media (orientation: landscape) and (max-height: 599px) {
   .spectator-bar { padding: 4px 8px; }
-  .match-hand:has(.show-plays) {
-    grid-template-columns: min(23%,155px) minmax(0,1fr);
-    align-items: center; gap: 4px; padding-top: 6px;
-  }
-  .match-hand:has(.show-plays) .match-hand-heading { display: grid; gap: 0; margin: 0; }
-  .online-page .match-hand .show-plays { padding: 0 4px; font-size: .75rem; }
 }
 @media (orientation: portrait) and (max-width: 380px) {
   .spectator-bar { padding: 8px 6px; gap: 6px; }
-  .online-page .spectator-bar .request-hand, .online-page .spectator-bar .show-plays {
+  .online-page .spectator-bar .show-plays {
     font-size: 12px; padding-inline: 8px;
   }
   .spectator-bar strong { font-size: 12px; }

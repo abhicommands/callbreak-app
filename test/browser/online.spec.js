@@ -169,11 +169,30 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     await bid(4);
     await expect.poll(() => retries).toBe(1);
     const lead = await actingPlayer("Your turn to play");
-    await lead.getByRole("button", { name: "Card counter", exact: true }).tap();
-    const counter = lead.getByRole("dialog", { name: "Card counter" });
+    const toggle = lead.getByRole("button", { name: "Card counter", exact: true });
+    const counter = lead.getByRole("region", { name: "Card counter", exact: true });
+    const marked = counter.locator(".counter-card[data-played]");
+    const geometry = () => lead.locator(".card-felt, .match-hand").evaluateAll(nodes =>
+      nodes.map(node => node.getBoundingClientRect().toJSON()));
+    const portrait = await geometry();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.tap();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(await geometry()).toEqual(portrait);
+    await expect(counter).toHaveCSS("position", "absolute");
+    await lead.keyboard.press("Escape");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.tap();
+    await expect(lead.locator(".match-layout .card-counter")).toHaveCount(0);
+    await expect(counter.locator(".counter-suit")).toHaveCount(4);
     await expect(counter.locator(".counter-card")).toHaveCount(52);
-    await expect(counter.locator(".counter-card[data-played]")).toHaveCount(0);
-    await counter.getByRole("button", { name: "Close counter" }).tap();
+    await expect(marked).toHaveCount(0);
+    await expect(counter.getByRole("status")).toHaveText("0 played, 52 left");
+    await expect(lead.getByRole("dialog")).toHaveCount(0);
+    await expect(counter).toBeInViewport({ ratio: 1 });
+    if (process.env.TABLE_SCREENSHOTS) await lead.screenshot({
+      path: ".tooling/counter/portrait-" + browser.browserType().name() + ".png", scale: "css", animations: "disabled",
+    });
     const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     expect(await overflow(lead)).toBe(false);
     await lead.getByRole("button", { name: "Full screen", exact: true }).tap();
@@ -209,9 +228,19 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     await playable(lead).tap();
     await playable(lead).tap();
     await expect(hand(lead).getByText("12 cards")).toBeVisible();
-    await lead.getByRole("button", { name: "Card counter", exact: true }).tap();
-    await expect(lead.getByRole("dialog", { name: "Card counter" }).locator(".counter-card[data-played]")).toHaveCount(1);
-    await lead.getByRole("button", { name: "Close counter" }).tap();
+    await expect(marked).toHaveCount(1);
+    await expect(counter.getByRole("status")).toHaveText("1 played, 51 left");
+    await expect(counter).toBeInViewport({ ratio: 1 });
+    const counterRect = await counter.boundingBox();
+    expect(counterRect.y + counterRect.height).toBeLessThanOrEqual(landscapeHand.y + 1);
+    expect(counterRect.x + counterRect.width).toBeLessThan((await table(lead).locator(".felt-current-trick").boundingBox()).x);
+    const landscape = await geometry();
+    await counter.getByRole("button", { name: "Close counter" }).tap();
+    await expect(counter).toHaveCount(0);
+    expect(await geometry()).toEqual(landscape);
+    await expect(toggle).toHaveAttribute("aria-description", "1 played, 51 left");
+    await toggle.tap();
+    await expect(marked).toHaveCount(1);
 
     await lead.getByRole("button", { name: "Exit full screen" }).tap();
     await expect(lead.locator(".online-in-game")).not.toHaveAttribute("data-expanded", "true");
@@ -246,7 +275,12 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
         await expect(table(host).locator(".felt-current-trick .trick-card")).toHaveCount(0);
         await expect(table(host).locator("button.won-pile, .won-pile[tabindex]")).toHaveCount(0);
         await expect(host.getByRole("dialog")).toHaveCount(0);
+        await expect(marked).toHaveCount(4);
       }
+      if (index === 4) await expect(marked).toHaveCount(5);
+      if (index === 21 && process.env.TABLE_SCREENSHOTS) await lead.screenshot({
+        path: ".tooling/counter/landscape-" + browser.browserType().name() + ".png", scale: "css",
+      });
     }
     expect(sawRestrictedHand).toBe(true);
     const finalTrick = table(host).locator(".final-sweep");
@@ -255,6 +289,8 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
     const delays = await finalTrick.locator(".sweep-face").evaluateAll((faces) =>
       faces.map((face) => parseFloat(getComputedStyle(face).animationDelay) * 1000));
     expect(Math.round(delays[3] - delays[0])).toBe(1350);
+    await expect(marked).toHaveCount(52);
+    await expect(counter.getByRole("status")).toHaveText("52 played, 0 left");
     await expect(host.getByRole("region", { name: "Deal results" })).toBeVisible({ timeout: 15_000 });
     await expect(finalTrick).toHaveCount(0);
     await expect(host.getByRole("region", { name: "Deal results" }).getByRole("table", { name: "Scorecard" }).locator("tbody tr")).toHaveCount(5);
@@ -276,6 +312,13 @@ test("four mobile browsers see the same table, reconnect, tap or drag cards, and
 
     await host.getByRole("button", { name: "Deal next round" }).tap();
     const sideLeader = await actingPlayer("Your turn to bid");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(toggle).toHaveAttribute("aria-description", "0 played, 52 left");
+    await toggle.tap();
+    await expect(counter.getByRole("status")).toHaveText("0 played, 52 left");
+    await expect(marked).toHaveCount(0);
+    await toggle.tap();
+    await expect(counter).toHaveCount(0);
     await table(sideLeader).getByRole("button", { name: "More bids" }).tap();
     await table(sideLeader).getByRole("button", { name: "Bid 8", exact: true }).tap();
     await expect(table(sideLeader).getByText("Your turn to bid")).toHaveCount(0);

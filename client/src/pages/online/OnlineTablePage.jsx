@@ -12,7 +12,7 @@ import CardCounter from "./CardCounter.jsx";
 import MatchTable from "./MatchTable.jsx";
 import Leaderboard from "./Leaderboard.jsx";
 import PlayerSettings from "./PlayerSettings.jsx";
-import { HandRequests, TablePeople } from "./TablePeople.jsx";
+import { TablePeople } from "./TablePeople.jsx";
 import { PlayedCards, SpectatorControls } from "./Spectating.jsx";
 import { usePlayerSettings } from "./usePlayerSettings.js";
 import { tableStandings } from "../../../../server/src/services/tableStandings.js";
@@ -110,10 +110,8 @@ function Room({ tableId }) {
   const spectating = Boolean(view?.spectating);
   const seated = view?.seat >= 0 && !spectating;
   const inGame = view?.round > 0 && (spectating || (seated && !view.seats[view.seat]?.left));
-  const requests = view?.handRequests?.filter(entry => entry.status === "pending").length ?? 0;
   const watching = view?.spectators?.length ?? 0;
   const rematch = view?.phase === "lobby" && view.scores?.rematchLobby;
-  const sharing = view?.handRequests?.some(entry => entry.status === "approved");
   function openLedger(event) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return;
     event.preventDefault();
@@ -140,7 +138,7 @@ function Room({ tableId }) {
   }, [serverOffset, revealUntil, revealing]);
   useEffect(() => {
     if (menu.current?.open) menu.current.close();
-  }, [live, spectating, view?.watch?.status]);
+  }, [live, spectating]);
   const hasBots = view?.seats?.some(p => p?.bot);
   const roomRef = useRef(null);
   const { active: fullscreen, toggle: toggleFullscreen } = useExpandedTable(inGame, roomRef);
@@ -213,8 +211,7 @@ function Room({ tableId }) {
       return submit(() => sendMove({ revision: view.revision, turnVersion: view.turnVersion, action, ...fields }));
     }
     return submit(async () => {
-      const sharing = action === "request-hand" || action === "answer-hand";
-      await post("command", { revision: view.revision, action, ...(sharing && { gameIndex: view.gameIndex }), ...fields });
+      await post("command", { revision: view.revision, action, ...fields });
       if (view.phase === "ended" && action === "settle") {
         setClosedScores((await request(path, { token })).scores);
       }
@@ -278,18 +275,11 @@ function Room({ tableId }) {
             <circle cx="12" cy="12" r="3.3" />
           </svg>
           <span>Table controls</span>
-          {requests > 0 ? <b>{requests}</b> : watching > 0 && <b className="watching">{watching}</b>}
+          {watching > 0 && <b className="watching">{watching}</b>}
         </button>}
-        {inGame && (live && !fullscreen && (requests || sharing)
-          ? <button className="hand-access" onClick={openMenu} aria-label={requests ? "Review hand request" : "Manage shared hand"}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <path d="M2 12Q12 -3 22 12Q12 27 2 12Z" /><circle cx="12" cy="12" r="3" />
-              </svg>
-              <span>{requests ? "Hand request" : "Sharing"}</span>
-            </button>
-          : !live && <h1>{view.name}</h1>)}
+        {inGame && !live && <h1>{view.name}</h1>}
         {live && board && <Leaderboard view={view} board={board} tableId={tableId} onLedger={openLedger} />}
-        {live && view.playedCards && <CardCounter played={view.playedCards} />}
+        {live && view.playedCards && <CardCounter view={view} serverOffset={serverOffset} />}
         {live && !revealing && view.host && <button ref={touchButtonRef} className="table-icon pause-game" disabled={!ready}
           aria-label={view.sleeping ? "Resume table" : view.pausedBy ? "Resume game" : "Pause game"}
           onClick={() => command(view.sleeping || view.pausedBy ? "resume" : "pause")}>
@@ -335,7 +325,7 @@ function Room({ tableId }) {
               })}
             </ol>
           </section>}
-          {inGame && <MatchTable key={`${view.gameIndex}:${view.seat}:${spectating}`} view={view} openMenu={openMenu} ready={ready} connected={connected}
+          {inGame && <MatchTable key={`${view.gameIndex}:${view.seat}:${spectating}`} view={view} ready={ready} connected={connected}
             command={command} serverOffset={serverOffset} revealing={revealing}
             board={board} resultLedger={results ? ledgerLink : null} {...preferences.settings} />}
           {spectating && inGame && !live && <div className="spectator-results">
@@ -389,7 +379,6 @@ function Room({ tableId }) {
       <TableMenu live={inGame} menu={menu} ledgerLink={ledgerLink} finished={view?.phase === "finished"}>
         {inGame && actionError && <p className="online-error" role="alert">{actionError}</p>}
         {spectating && <SpectatorControls view={view} ready={ready} command={command} />}
-        {seated && <HandRequests requests={view.handRequests} ready={ready} command={command} />}
         {inGame && view.host && controls}
         {inGame && seated && <PlayerSettings preferences={preferences} />}
         {view?.canTakeHost && <button disabled={!ready} onClick={() => command("take-host")}>Take over hosting</button>}

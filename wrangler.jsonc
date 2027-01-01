@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "callbreak-app",
-  "main": "worker/index.ts",
+  "main": "worker/transition.ts",
   "compatibility_date": "2026-11-24",
   "vars": { "BOT_ROLLOUT": "strategy" },
   "workers_dev": true,
@@ -13,7 +13,7 @@
   },
   "durable_objects": {
     "bindings": [
-      { "name": "LEDGER", "class_name": "TableRoom" },
+      { "name": "LEDGER", "class_name": "DealRoom" },
       { "name": "ROOM_CODES", "class_name": "RoomDirectory" }
     ]
   },
@@ -38,12 +38,13 @@
     { "tag": "v18-numeric-rooms", "new_sqlite_classes": ["GameRoom"] },
     { "tag": "v19-retire-room-ledger", "deleted_classes": ["RoomLedger"] },
     { "tag": "v20-table-rooms", "new_sqlite_classes": ["TableRoom"] },
-    { "tag": "v21-retire-game-room", "deleted_classes": ["GameRoom"] }
+    { "tag": "v21-retire-game-room", "deleted_classes": ["GameRoom"] },
+    { "tag": "v22-deal-rooms", "new_sqlite_classes": ["DealRoom"] }
   ],
   "previews": {
     "durable_objects": {
       "bindings": [
-        { "name": "LEDGER", "class_name": "TableRoom" },
+        { "name": "LEDGER", "class_name": "DealRoom" },
         { "name": "ROOM_CODES", "class_name": "RoomDirectory" }
       ]
     }

@@ -20,7 +20,7 @@ import { RoomDirectory, SETUP_SCOPE } from "./roomCodes";
 export { RoomDirectory };
 
 interface Env {
-  LEDGER: DurableObjectNamespace<TableRoom>;
+  LEDGER: DurableObjectNamespace<DealRoom>;
   ROOM_CODES: DurableObjectNamespace<RoomDirectory>;
   LEDGER_IDLE_SECONDS?: string;
   BOT_TEST_DELAY_MS?: string;
@@ -53,7 +53,7 @@ function parseGame(data: string): Game {
   return JSON.parse(data);
 }
 
-export class TableRoom extends DurableObject<Env> {
+export class DealRoom extends DurableObject<Env> {
   private table: OnlineTable = new OnlineTable(this.ctx, {
     practiceBots: () => this.env.BOT_ROLLOUT === "practice",
     testBotDelay: () => this.env.BOT_TEST_DELAY_MS === "100" ? 100 : undefined,

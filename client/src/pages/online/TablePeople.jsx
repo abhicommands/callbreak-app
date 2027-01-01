@@ -181,25 +181,3 @@ export function TablePeople({ view, ready, command }) {
     </>}
   </div>;
 }
-
-export function HandRequests({ requests, ready, command }) {
-  if (!requests?.length) return null;
-  return <section className="online-panel hand-requests">
-    <h2>Hand sharing</h2>
-    {requests.map(person => {
-      const answer = value => command("answer-hand", { requestId: person.id, value });
-      return <div key={person.id} className="person-row">
-        {person.status === "approved" ? <>
-          <p><strong>{person.name}</strong> can see your hand.</p>
-          <button className="online-secondary" disabled={!ready} onClick={() => answer("revoke")}>Stop sharing</button>
-        </> : <>
-          <p><strong>{person.name}</strong> wants to see your hand for this game. You can stop sharing at any time.</p>
-          <div className="person-actions">
-            <button disabled={!ready} onClick={() => answer("approve")}>Allow</button>
-            <button className="online-secondary" disabled={!ready} onClick={() => answer("deny")}>Deny</button>
-          </div>
-        </>}
-      </div>;
-    })}
-  </section>;
-}
