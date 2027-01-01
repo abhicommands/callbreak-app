@@ -4,6 +4,8 @@ Work directly on `master`. The repository contains six native Codex roles. Use t
 
 ## Integrated milestones
 
+- The v20 production switch changed both invitation lookups, the host seat, lobby, ledger editor, snapshot and history from 200 to 404. The v21 migration retires only `GameRoom`. The local dependency audit is clean after patching the Miniflare and ESLint dependencies.
+
 - Live controls share the felt with the top player and landscape uses a shorter single row of cards. Hosts can shuffle the four reserved seats, select a dealer or restore Automatic draw.
 - Finished games retain the scorecard and roster after reconnect. Play online and Play again use the same lobby. Opening it keeps game logs readable. Starting in person disbands the idle table. Muted Chromium and WebKit phone checks covered table rotation, game logs, setup and mode changes.
 - The v20 reset switches rooms to `TableRoom`. A local upgrade from v19 rejected both old codes, the host and editor sessions, ledger and history. Issued numbers survived and a retried creation received a fresh number.

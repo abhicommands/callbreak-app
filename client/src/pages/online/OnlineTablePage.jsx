@@ -386,7 +386,7 @@ function Room({ tableId }) {
           )}
         </>
       )}
-      <TableMenu live={inGame} menu={menu} ledgerLink={ledgerLink}>
+      <TableMenu live={inGame} menu={menu} ledgerLink={ledgerLink} finished={view?.phase === "finished"}>
         {inGame && actionError && <p className="online-error" role="alert">{actionError}</p>}
         {spectating && <SpectatorControls view={view} ready={ready} command={command} />}
         {seated && <HandRequests requests={view.handRequests} ready={ready} command={command} />}
@@ -414,14 +414,14 @@ function Room({ tableId }) {
   );
 }
 
-function TableMenu({ live, menu, ledgerLink, children }) {
+function TableMenu({ live, menu, ledgerLink, finished, children }) {
   if (!live) return children;
   return <dialog className="table-menu" aria-label="Table controls" ref={menu}
     onClick={event => { if (event.target === menu.current) menu.current.close(); }}>
     <div>
       <header>
         {ledgerLink}
-        <button onClick={() => menu.current.close()}>Back to game</button>
+        <button onClick={() => menu.current.close()}>{finished ? "Back to results" : "Back to game"}</button>
       </header>
       {children}
     </div>

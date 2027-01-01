@@ -171,7 +171,7 @@ export function TablePeople({ view, ready, command }) {
     </div>}
     {full && canDeal && dealer >= 0 && (view.seatOrder || view.hasLedger) &&
       <p className="opening-seat">{players[order[(dealer + 1) % 4]].name} opens the bidding.</p>}
-    {!full && <p>Reserve all four seats to lock the table.</p>}
+    {!full && <p>{view.phase === "lobby" ? "Reserve all four seats to shuffle or lock the table." : "Reserve all four seats to lock the table."}</p>}
     {view.bans?.length > 0 && <>
       <h3>Banned</h3>
       {view.bans.map(person => <div className="person-row ban-row" key={person.id}>

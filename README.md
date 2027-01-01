@@ -44,7 +44,7 @@ Phone tests use bundled headless Chromium and WebKit with one worker. The harnes
 
 ### One-time production reset
 
-Production uses a fresh `TableRoom` namespace from `v20-table-rooms`. Keep `RoomDirectory` and its `room-codes` object across resets. The directory keeps all issued numbers, including those of expired rooms. Change `SETUP_SCOPE` with the room namespace to clear transient rate limits and setup receipts. Keep historical migration tags in place. The separate `--env preview` Worker continues using its isolated `Ledger` and `RoomCodes` namespaces.
+Production uses a fresh `TableRoom` namespace from `v20-table-rooms`. After the switch, `v21-retire-game-room` deletes the old `GameRoom` namespace with its tables, sessions and ledgers. Keep `RoomDirectory` and its `room-codes` object across resets. The directory keeps all issued numbers, including those of expired rooms. Change `SETUP_SCOPE` with the room namespace to clear transient rate limits and setup receipts. Keep historical migration tags in place. The separate `--env preview` Worker continues using its isolated `Ledger` and `RoomCodes` namespaces.
 
 ## One link for the group
 
